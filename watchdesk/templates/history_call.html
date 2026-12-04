@@ -26,7 +26,7 @@
   <div class="row edits">
     <form method="post" class="row">
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="unit" value="{{ x.unit }}">
-      <select name="override" style="width:auto"><option value="">Computed{{ ' (' + outcomes.get(x.computed, x.computed) + ')' if x.computed }}</option>
+      <select name="override" style="width:auto"><option value="">From clear times{{ ' (' + outcomes.get(x.computed, x.computed) + ')' if x.computed }}</option>
         {% for k, v in outcomes.items() %}<option value="{{ k }}" {{ 'selected' if x.override == k }}>{{ v }}</option>{% endfor %}</select>
       <input name="note" placeholder="Note (why)" value="{{ x.note }}" style="width:180px">
       <button name="action" value="outcome">Set outcome</button>

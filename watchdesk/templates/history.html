@@ -5,7 +5,7 @@
 <span class="oc oc-{{ x.outcome or 'open' }}{{ ' oc-cxl' if x.label.startswith('Cxl (') }}">{{ x.unit }} · {{ 'Cxl' if x.label.startswith('Cxl (') else x.label }}{% if x.override %} ✎{% endif %}</span>
 {%- endmacro %}
 <h1>History</h1>
-<p class="lede">Every call one of our units was alerted on, what each unit did, and who rode. Officers can correct an outcome or crew on the call page (✎ = corrected). Times are station local.</p>
+<p class="lede">Every call one of our units was alerted on, what each unit did, and who rode. Outcomes come from the clear times; officers can correct an outcome or crew on the call page (✎ = corrected). Times are station local.</p>
 
 <form method="get" class="card filters">
   <div><label>From</label><input type="date" name="from" value="{{ start }}"></div>

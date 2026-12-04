@@ -206,9 +206,9 @@ def call(call_id):
             db.execute("UPDATE unit_clears SET override = ?, override_note = ?, override_by = ?, "
                        "override_at = datetime('now') WHERE id = ?",
                        (val, f.get("note", "").strip()[:200], actor() if val else "", rid))
-            audit(actor(), "outcome_corrected", f"call {call_id} {u}: {OUTCOMES.get(val, 'back to computed')}"
+            audit(actor(), "outcome_corrected", f"call {call_id} {u}: {OUTCOMES.get(val, 'back to clear times')}"
                   + (f" ({f.get('note').strip()})" if f.get("note", "").strip() else ""))
-            flash(f"{u}: {OUTCOMES.get(val, 'computed outcome restored')}.")
+            flash(f"{u}: {OUTCOMES.get(val, 'back to the clear-times outcome')}.")
         elif act in ("rider_add", "rider_remove", "riders_confirm"):
             # Any edit makes this unit's rider list the officer's (live crews stop changing it).
             db.execute("UPDATE call_riders SET source = 'history' WHERE call_id = ? AND unit = ?", (call_id, u))
