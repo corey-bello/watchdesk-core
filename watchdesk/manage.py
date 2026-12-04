@@ -56,6 +56,157 @@ def calls_list():
     return render_template("manage/calls.html", rows=rows, loads=json.loads)
 
 
+# ---------------------------------------------------------------- call categories
+
+CAT_PRESET_DIR = os.path.join(PRESET_DIR, "categories")
+
+
+def _codes(text):
+    import re as _re
+    return sorted({c.strip().upper().rstrip("*") for c in _re.split(r"[\s,;]+", text or "") if c.strip()})
+
+
+@bp.route("/manage/categories")
+@login_required("officer")
+def categories_list():
+    from . import categories as cat
+    db = get_db()
+    rows = db.execute("SELECT * FROM categories ORDER BY is_default, sort, name").fetchall()
+    info = {}
+    for c in rows:
+        info[c["id"]] = {
+            "codes": [r["code"] for r in db.execute("SELECT code FROM category_codes WHERE category_id = ? ORDER BY code", (c["id"],))],
+            "prefixes": [r["prefix"] for r in db.execute("SELECT prefix FROM category_prefixes WHERE category_id = ? ORDER BY prefix", (c["id"],))],
+            "units": db.execute("SELECT * FROM category_units WHERE category_id = ? ORDER BY rank_order", (c["id"],)).fetchall(),
+            "calls": db.execute("SELECT COUNT(*) n FROM calls WHERE category_id = ?", (c["id"],)).fetchone()["n"],
+        }
+    test_code = request.args.get("code", "").strip().upper()
+    test = None
+    if test_code:
+        row, how = cat.match(test_code)
+        test = (test_code, row["name"] if row else "nothing (no Default category)", how)
+    presets = sorted(p[:-5] for p in os.listdir(CAT_PRESET_DIR) if p.endswith(".json")) if os.path.isdir(CAT_PRESET_DIR) else []
+    return render_template("manage/categories.html", rows=rows, info=info, test=test,
+                           unassigned=cat.unassigned_codes(), presets=presets)
+
+
+@bp.route("/manage/categories/file", methods=["POST"])
+@login_required("admin")
+def category_file_code():
+    db = get_db()
+    code = request.form.get("code", "").strip().upper()
+    cid = request.form.get("category_id")
+    if code and cid:
+        db.execute("INSERT INTO category_codes (code, category_id) VALUES (?, ?) "
+                   "ON CONFLICT(code) DO UPDATE SET category_id = excluded.category_id", (code, cid))
+        name = db.execute("SELECT name FROM categories WHERE id = ?", (cid,)).fetchone()
+        audit(actor(), "call_type_filed", f"{code} → {name['name'] if name else cid}")
+        db.commit()
+        flash(f"{code} filed.")
+    return redirect(url_for("manage.categories_list"))
+
+
+@bp.route("/manage/categories/preset", methods=["POST"])
+@login_required("admin")
+def categories_preset():
+    db = get_db()
+    name = request.form.get("preset", "")
+    if name not in {p[:-5] for p in os.listdir(CAT_PRESET_DIR) if p.endswith(".json")}:
+        abort(400)
+    if db.execute("SELECT 1 FROM categories LIMIT 1").fetchone():
+        flash("Categories already exist; the example is only for an empty system.")
+        return redirect(url_for("manage.categories_list"))
+    with open(os.path.join(CAT_PRESET_DIR, name + ".json"), encoding="utf-8") as fh:
+        p = json.load(fh)
+    known = {r["code"] for r in db.execute("SELECT code FROM units")}
+    skipped = set()
+    for i, c in enumerate(p["categories"], start=1):
+        cid = db.execute("INSERT INTO categories (name, sort, default_crew, is_default) VALUES (?,?,?,?)",
+                         (c["name"], i * 10, c.get("default_crew"), c.get("is_default", 0))).lastrowid
+        for code in c.get("codes", []):
+            db.execute("INSERT OR REPLACE INTO category_codes (code, category_id) VALUES (?, ?)", (code, cid))
+        for pre in c.get("prefixes", []):
+            db.execute("INSERT OR REPLACE INTO category_prefixes (prefix, category_id) VALUES (?, ?)", (pre, cid))
+        for j, u in enumerate(c.get("units", []), start=1):
+            if u["unit"] not in known:
+                skipped.add(u["unit"])
+                continue
+            db.execute("INSERT INTO category_units (category_id, unit_code, rank_order, crew_size, substitute) "
+                       "VALUES (?,?,?,?,?)", (cid, u["unit"], j, u.get("crew"), u.get("substitute", 0)))
+    audit(actor(), "preset_loaded", p["name"])
+    db.commit()
+    flash(f"Loaded {len(p['categories'])} categories." + (f" Skipped units that don't exist here: {', '.join(sorted(skipped))}." if skipped else ""))
+    return redirect(url_for("manage.categories_list"))
+
+
+@bp.route("/manage/categories/new", methods=["GET", "POST"])
+@bp.route("/manage/categories/<int:cid>", methods=["GET", "POST"])
+@login_required("admin")
+def category_edit(cid=None):
+    db = get_db()
+    cat_row = None
+    if cid:
+        cat_row = db.execute("SELECT * FROM categories WHERE id = ?", (cid,)).fetchone()
+        if not cat_row:
+            abort(404)
+    units = repo.units(include_inactive=True)
+    error = None
+    if request.method == "POST":
+        f = request.form
+        if f.get("action") == "delete" and cat_row and not cat_row["is_default"]:
+            db.execute("DELETE FROM categories WHERE id = ?", (cid,))
+            audit(actor(), "category_deleted", cat_row["name"])
+            db.commit()
+            flash(f"Deleted {cat_row['name']}. Its call types now use Default.")
+            return redirect(url_for("manage.categories_list"))
+        name = f.get("name", "").strip()
+        dc = f.get("default_crew", "").strip()
+        codes, prefixes = _codes(f.get("codes")), _codes(f.get("prefixes"))
+        if not name:
+            error = "Name is required."
+        else:
+            marks = ",".join("?" * len(codes))
+            taken = [r["code"] for r in db.execute(
+                f"SELECT code FROM category_codes WHERE category_id IS NOT ? AND code IN ({marks})",
+                [cid] + codes)] if codes else []
+            if taken:
+                error = "Already in another category: " + ", ".join(taken) + ". Remove them there first."
+        if not error:
+            vals = (name, int(f.get("sort") or 0), int(dc) if dc.isdigit() else None, _flag("active") if cat_row else 1)
+            if cat_row:
+                db.execute("UPDATE categories SET name=?, sort=?, default_crew=?, active=? WHERE id=?", vals + (cid,))
+            else:
+                cid = db.execute("INSERT INTO categories (name, sort, default_crew, active) VALUES (?,?,?,?)", vals).lastrowid
+            if _flag("is_default"):
+                db.execute("UPDATE categories SET is_default = (id = ?)", (cid,))
+            db.execute("DELETE FROM category_codes WHERE category_id = ?", (cid,))
+            for c in codes:
+                db.execute("INSERT INTO category_codes (code, category_id) VALUES (?, ?)", (c, cid))
+            db.execute("DELETE FROM category_prefixes WHERE category_id = ?", (cid,))
+            for pfx in prefixes:
+                db.execute("INSERT INTO category_prefixes (prefix, category_id) VALUES (?, ?) "
+                           "ON CONFLICT(prefix) DO UPDATE SET category_id = excluded.category_id", (pfx, cid))
+            db.execute("DELETE FROM category_units WHERE category_id = ?", (cid,))
+            for u in units:
+                if f.get("use_" + u.code):
+                    crew = f.get("crew_" + u.code, "").strip()
+                    db.execute("INSERT INTO category_units (category_id, unit_code, rank_order, crew_size, substitute) "
+                               "VALUES (?,?,?,?,?)", (cid, u.code, int(f.get("order_" + u.code) or 0),
+                                                      int(crew) if crew.isdigit() else None, _flag("sub_" + u.code)))
+            audit(actor(), "category_saved", name)
+            db.commit()
+            flash(f"Saved {name}.")
+            return redirect(url_for("manage.categories_list"))
+    cu = {}
+    codes = prefixes = []
+    if cid:
+        cu = {r["unit_code"]: r for r in db.execute("SELECT * FROM category_units WHERE category_id = ?", (cid,))}
+        codes = [r["code"] for r in db.execute("SELECT code FROM category_codes WHERE category_id = ? ORDER BY code", (cid,))]
+        prefixes = [r["prefix"] for r in db.execute("SELECT prefix FROM category_prefixes WHERE category_id = ? ORDER BY prefix", (cid,))]
+    return render_template("manage/category_edit.html", cat=cat_row, units=units, cu=cu,
+                           codes=codes, prefixes=prefixes, error=error)
+
+
 # ---------------------------------------------------------------- members
 
 @bp.route("/manage/members")

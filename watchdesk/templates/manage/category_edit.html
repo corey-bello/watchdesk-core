@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ cat.name if cat else 'Add category' }}{% endblock %}
+{% block body %}
+<h1>{{ cat.name if cat else 'Add category' }}</h1>
+<p class="lede"><a href="{{ url_for('manage.categories_list') }}">← Call categories</a></p>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<form method="post" class="card" style="max-width:900px">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="grid2">
+    <div class="field"><label>Name</label><input name="name" value="{{ request.form.name if error else (cat.name if cat else '') }}" required></div>
+    <div class="field"><label>Crew size for any alerted unit (blank = each unit's standard crew)</label>
+      <input type="number" min="1" name="default_crew" value="{{ cat.default_crew if cat and cat.default_crew else '' }}" placeholder="e.g. 2 for medicals"></div>
+    <div class="field"><label>Sort order</label><input type="number" name="sort" value="{{ cat.sort if cat else 0 }}"></div>
+  </div>
+  <div class="row" style="margin-bottom:16px">
+    <label class="check"><input type="checkbox" name="is_default" value="1" {{ 'checked' if cat and cat.is_default }}> Default (used for call types not filed anywhere)</label>
+    {% if cat %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if cat.active }}> Active</label>{% endif %}
+  </div>
+
+  <h2 style="margin-top:0">Units</h2>
+  <p class="muted small" style="margin-top:0">Tick units to set their order or crew for this category. Units not ticked are still checked if they're the ones alerted (after the ticked ones). "Can stand in" lets a unit make us direct even when it wasn't alerted.</p>
+  <table>
+    <thead><tr><th>Use</th><th>Unit</th><th>Order</th><th>Crew size (blank = default)</th><th class="c">Can stand in</th></tr></thead>
+    <tbody>
+    {% for u in units %}{% set r = cu.get(u.code) %}
+    <tr>
+      <td><input type="checkbox" name="use_{{ u.code }}" value="1" {{ 'checked' if r }}></td>
+      <td class="mono"><b>{{ u.code }}</b> <span class="muted small">standard crew {{ u.seats|selectattr('required')|list|length }}</span></td>
+      <td style="width:90px"><input type="number" name="order_{{ u.code }}" value="{{ r.rank_order if r else loop.index }}"></td>
+      <td style="width:200px"><input type="number" min="1" name="crew_{{ u.code }}" value="{{ r.crew_size if r and r.crew_size else '' }}"></td>
+      <td class="c"><input type="checkbox" name="sub_{{ u.code }}" value="1" {{ 'checked' if r and r.substitute }}></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Call types</h2>
+  <div class="field"><label>Exact codes (space or comma separated)</label>
+    <textarea name="codes" rows="4" class="mono small">{{ request.form.codes if error else codes|join(' ') }}</textarea></div>
+  <div class="field"><label>Prefixes: new codes starting with these land here automatically (exact codes win)</label>
+    <input name="prefixes" class="mono small" value="{{ request.form.prefixes if error else prefixes|join(' ') }}" placeholder="MVC SF"></div>
+  <div class="row">
+    <button class="primary" type="submit">Save</button>
+    {% if cat and not cat.is_default %}<button class="danger" type="submit" name="action" value="delete" onclick="return confirm('Delete this category? Its call types will use Default.')">Delete</button>{% endif %}
+  </div>
+</form>
+{% endblock %}

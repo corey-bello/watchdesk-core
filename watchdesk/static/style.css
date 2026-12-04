@@ -90,6 +90,7 @@ table.quals td:first-child, table.quals th:first-child { position: sticky; left:
 .strip span { white-space: nowrap; }
 
 @media (max-width: 640px) {
+  .hide-sm { display: none; }
   main { padding: 16px; }
   header.top { padding: 10px 16px; gap: 8px 16px; }
   header.top nav { order: 3; flex-basis: 100%; }

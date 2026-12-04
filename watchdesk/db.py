@@ -14,6 +14,7 @@ from flask import current_app, g
 MIGRATIONS = [
     "schema.sql",     # v1
     "schema_v2.sql",  # v2: calls
+    "schema_v3.sql",  # v3: call categories
 ]
 
 

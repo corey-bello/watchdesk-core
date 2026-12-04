@@ -195,3 +195,63 @@ def test_active911_copy(client, monkeypatch):
     assert any("direct with SU448" in t for t in sent)
     page = client.get("/calls").get_data(as_text=True)
     assert "TRBRD" in page and "E441, SU448" in page
+
+
+def _setup_calls(client, monkeypatch):
+    sent = []
+    import watchdesk.notify as n
+    monkeypatch.setattr(n, "_post", lambda bot, text: sent.append(text) or 202)
+    tok = setup_admin(client)
+    from io import BytesIO
+    client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    client.post("/manage/categories/preset", data={"csrf": tok, "preset": "hereford"})
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv"),
+        "driver_units": ["E441", "S442", "B443", "SU448", "ATV44"]},
+        content_type="multipart/form-data")
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    n_ = iter(range(1000, 2000))
+
+    def call(desc, units, fobs):
+        client.post("/api/in/roster", json={"roster": [{"id": f} for f in fobs]}, headers=H)
+        body = {"alert": {"id": next(n_), "normalized_message": {"description": desc, "units": units}}}
+        return client.post("/api/in/active911", json=body, headers=H).get_json()["posted"]
+    return tok, call
+
+
+def test_categories_rules(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    two = ["K1", "K3"]          # driver (E441,S442,B443,SU448,ATV44) + 1 FF/EMT
+    four = ["K1", "K3", "K4", "K5"]
+    # Medical: any unit with 2
+    assert "direct with E441 · crew of 2" in call("TRBRD - TROUBLE BREATHING", "E441", two)
+    # Cardiac arrest: SU448 needs 4; with 2 nobody is direct
+    assert "received" in call("CARREST - CARDIAC ARREST", "E441", two)
+    # with 4: E441 standard crew is driver + 3 FF -> E441 first
+    assert "direct with E441" in call("CARREST - CARDIAC ARREST", "E441", four)
+    # Brush with only B443 requested: direct on B443 with 2
+    assert "direct with B443" in call("BRUSHS - BRUSH FIRE", "B443", two)
+    # Brush with E441 alerted and 2 people: B443 is not a stand-in -> received
+    assert "received" in call("BRUSHS - BRUSH FIRE", "E441", two)
+    # Unknown code -> Default -> listed as unassigned
+    call("ZZNEW - SOMETHING NEW", "E441", two)
+    page = client.get("/manage/categories").get_data(as_text=True)
+    assert "ZZNEW" in page and "Unassigned call types" in page
+    # Test-a-code box: exact beats prefix
+    page = client.get("/manage/categories?code=FALLASSIST").get_data(as_text=True)
+    assert "Assist / service" in page
+    page = client.get("/manage/categories?code=MVCNEWTHING").get_data(as_text=True)
+    assert "MVC / rescue" in page and "by prefix" in page
+
+
+def test_category_edit_roundtrip(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.get("/manage/categories").get_data(as_text=True)
+    cid = re.search(r'/manage/categories/(\d+)">Edit</a>', page).group(1)
+    r = client.post(f"/manage/categories/{cid}", data={"csrf": tok, "name": "Renamed", "sort": "5",
+        "default_crew": "", "active": "1", "codes": "AAA, bbb", "prefixes": "ZZ*",
+        "use_E441": "1", "order_E441": "1", "crew_E441": "3", "sub_E441": "1"}, follow_redirects=True)
+    assert "Saved Renamed" in r.get_data(as_text=True)
+    page = client.get("/manage/categories?code=ZZTOP").get_data(as_text=True)
+    assert "Renamed" in page

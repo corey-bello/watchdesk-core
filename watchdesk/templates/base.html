@@ -21,6 +21,7 @@
     {% if role_at_least('officer') %}
     <a href="{{ url_for('manage.members') }}" class="{{ 'on' if ep.startswith('manage.member') }}">Members</a>
     <a href="{{ url_for('manage.units') }}" class="{{ 'on' if ep.startswith('manage.unit') }}">Units</a>
+    <a href="{{ url_for('manage.categories_list') }}" class="{{ 'on' if ep.startswith('manage.categor') }}">Call categories</a>
     {% endif %}
     {% if role_at_least('admin') %}
     <a href="{{ url_for('manage.ranks') }}" class="{{ 'on' if ep == 'manage.ranks' }}">Ranks</a>

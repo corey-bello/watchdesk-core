@@ -78,21 +78,27 @@ def our_units_in(units_raw, codes):
     return found
 
 
-def dispatch_check(alerted, units, people, short_name):
-    """First alerted unit that can be staffed from who's in station."""
-    by_code = {u.code: u for u in units}
+def dispatch_check(alerted, units, people, short_name, category=None):
+    """Walk the category's plan; the first unit that can be staffed makes us direct."""
+    from . import categories
     results = []
-    for code in alerted:
-        u = by_code.get(code)
-        if not u:
-            continue
-        state = unit_state(u, people) if u.in_service else "off_duty"
-        results.append({"unit": code, "state": state})
+    for unit, size, why in categories.plan(category, alerted, units):
+        state = unit_state(unit, people) if unit.in_service else "off_duty"
+        results.append({"unit": unit.code, "state": state, "crew_size": size, "why": why})
         if state == "staffed":
-            crew = assign([u], people)[code]
-            return {"direct": code, "results": results,
-                    "crew": [(seat, p.name) for seat, p in crew]}, f"🟢 {short_name} direct with {code}"
-    waits = [STATE_WAIT.get(r["state"], "{u}").format(u=r["unit"]) for r in results]
+            crew = assign([unit], people)[unit.code]
+            text = f"🟢 {short_name} direct with {unit.code}"
+            if why == "substitute":
+                text += " (in place of " + ", ".join(alerted) + ")"
+            if size:
+                text += f" · crew of {size}"
+            short = [STATE_WAIT.get(r["state"], "{u}").format(u=r["unit"]) for r in results[:-1]
+                     if r["why"] == "alerted"]
+            if short:
+                text += " · still waiting on " + ", ".join(short)
+            return {"direct": unit.code, "results": results,
+                    "crew": [(seat, p.name) for seat, p in crew]}, text
+    waits = [STATE_WAIT.get(r["state"], "{u}").format(u=r["unit"]) for r in results if r["why"] == "alerted"]
     text = f"🟡 {short_name} received"
     if waits:
         text += " · waiting on " + ", ".join(waits)
@@ -115,8 +121,12 @@ def handle(body):
     alerted = our_units_in(a["units_raw"], [u.code for u in units])
     station = db.execute("SELECT name, short_name FROM station WHERE id = 1").fetchone()
     short = (station["name"].split()[0] if station and station["name"] else "Station")
+    from . import categories
+    category, _how = categories.match(a["code"])
     if alerted:
-        check, text = dispatch_check(alerted, units, repo.people(), short)
+        check, text = dispatch_check(alerted, units, repo.people(), short, category)
+        if category is not None:
+            check["category"] = category["name"]
         where = " · ".join(x for x in (a["box"] and f"Box {a['box']}", a["description"], a["address"]) if x)
         text = f"{text}\n{where}"
     else:
@@ -124,10 +134,11 @@ def handle(body):
 
     cid = db.execute(
         "INSERT INTO calls (a911_id, dispatched, code, description, box, address, city, lat, lon, "
-        "units_raw, our_units, check_text, check_json, raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "units_raw, our_units, check_text, check_json, raw, category_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (a["a911_id"] or None, a["dispatched"], a["code"], a["description"], a["box"], a["address"],
          a["city"], a["lat"], a["lon"], a["units_raw"], json.dumps(alerted), text,
-         json.dumps(check), json.dumps(body)[:200000])).lastrowid
+         json.dumps(check), json.dumps(body)[:200000],
+         category["id"] if category is not None else None)).lastrowid
     db.execute("INSERT INTO events (type, payload) VALUES ('call', ?)",
                (json.dumps({"call_id": cid, "units": alerted, "direct": check.get("direct")}),))
     if text:
