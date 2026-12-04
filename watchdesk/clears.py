@@ -81,6 +81,17 @@ def handle(text):
         "SELECT * FROM calls WHERE received_at > datetime('now', '-12 hours') AND our_units LIKE ? "
         "AND id NOT IN (SELECT call_id FROM unit_clears WHERE unit = ? AND call_id IS NOT NULL) "
         "ORDER BY id DESC LIMIT 1", (f'%"{unit}"%', unit)).fetchone()
+    if call is None:
+        # A unit that went on a call it wasn't alerted for (e.g. SU448 taking E441's call):
+        # attach it to the most recent call of ours in the last 3 hours, and add it to that call.
+        call = db.execute(
+            "SELECT * FROM calls WHERE received_at > datetime('now', '-3 hours') AND our_units != '[]' "
+            "AND id NOT IN (SELECT call_id FROM unit_clears WHERE unit = ? AND call_id IS NOT NULL) "
+            "ORDER BY id DESC LIMIT 1", (unit,)).fetchone()
+        if call is not None:
+            units_on = json.loads(call["our_units"] or "[]") + [unit]
+            db.execute("UPDATE calls SET our_units = ? WHERE id = ?", (json.dumps(units_on), call["id"]))
+            call = db.execute("SELECT * FROM calls WHERE id = ?", (call["id"],)).fetchone()
     dup = db.execute("SELECT id FROM unit_clears WHERE unit = ? AND cleared = ? AND dispatched IS ? "
                      "AND received_at > datetime('now', '-1 day')", (unit, p["c"], p["d"])).fetchone()
     if dup:

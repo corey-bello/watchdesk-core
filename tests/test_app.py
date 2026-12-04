@@ -276,3 +276,20 @@ def test_clear_times(client, monkeypatch):
     call("FIREARESD - FIRE ALARM", "E441", ["K1"])
     assert "E441 cancelled" in clear("E441", "00:00:00", "17:02:00")["result"]
     assert "ignored" in client.post("/api/in/cleartimes", json={"body": "hello"}, headers=H).get_json()["result"]
+
+
+def test_su448_takes_e441_call(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    posted = call("TRBRD - TROUBLE BREATHING", "E441", ["K1", "K3"])
+    assert "direct with E441" in posted   # medical: E441 with 2 is fine too
+
+    def clear(unit, e, c):
+        body = f"CodeMessaging message: unit {unit} d 17:00:00 e {e} a 00:00:00 t 00:00:00 h 00:00:00 c {c} title X"
+        return client.post("/api/in/cleartimes", json={"body": body}, headers=H).get_json()["result"]
+
+    clear("E441", "00:00:00", "17:05:00")
+    clear("SU448", "17:01:00", "17:40:00")
+    page = client.get("/calls").get_data(as_text=True)
+    assert "<b>SU448</b>" in page and "E441 cxl" in page
