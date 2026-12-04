@@ -165,3 +165,33 @@ def test_push_roster_with_token(client):
     r = client.post("/api/in/roster", json=body, headers={"Authorization": "Bearer " + raw})
     assert r.get_json()["band"]["text"] == "Staffed: E441 or S442"
     assert client.post("/api/in/roster", json=body, headers={"Authorization": "Bearer wd_wrong"}).status_code == 401
+
+
+def test_active911_copy(client, monkeypatch):
+    sent = []
+    import watchdesk.notify as n
+    monkeypatch.setattr(n, "_post", lambda bot, text: sent.append(text) or 202)
+    tok = setup_admin(client)
+    from io import BytesIO
+    client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv"), "driver_units": ["E441", "S442", "SU448"]},
+        content_type="multipart/form-data")
+    client.post("/manage/integrations", data={"csrf": tok, "groupme_enabled": "1",
+        "groupme_staffing_bot": "S", "groupme_incident_bot": "I", "action": "save"})
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    raw = re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)
+    H = {"Authorization": "Bearer " + raw}
+    client.post("/api/in/roster", json={"roster": [{"id": "K1"}, {"id": "K3"}]}, headers=H)
+    alert = {"alert": {"id": 991, "normalized_message": {
+        "description": "TRBRD - TROUBLE BREATHING - ALS", "map_code": "044-09",
+        "address": "2029 MONKTON RD", "city": "MONKTON", "units": "E441,SU448,MD45",
+        "lat": "39.6", "lon": "-76.6", "received": "2026-12-03T19:50:12Z"}}}
+    r = client.post("/api/in/active911", json=alert, headers=H).get_json()
+    # 2 people: E441 needs crew, SU448 can go
+    assert "direct with SU448" in r["posted"]
+    assert client.post("/api/in/active911", json=alert, headers=H).get_json()["new"] is False
+    import time; time.sleep(0.2)
+    assert any("direct with SU448" in t for t in sent)
+    page = client.get("/calls").get_data(as_text=True)
+    assert "TRBRD" in page and "E441, SU448" in page

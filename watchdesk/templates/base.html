@@ -17,6 +17,7 @@
   {% if user %}
   <nav>
     <a href="{{ url_for('manage.staffing') }}" class="{{ 'on' if ep == 'manage.staffing' }}">Staffing</a>
+    <a href="{{ url_for('manage.calls_list') }}" class="{{ 'on' if ep == 'manage.calls_list' }}">Calls</a>
     {% if role_at_least('officer') %}
     <a href="{{ url_for('manage.members') }}" class="{{ 'on' if ep.startswith('manage.member') }}">Members</a>
     <a href="{{ url_for('manage.units') }}" class="{{ 'on' if ep.startswith('manage.unit') }}">Units</a>

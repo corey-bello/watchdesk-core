@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Calls{% endblock %}
+{% block body %}
+<h1>Calls</h1>
+<p class="lede">Active911 alerts copied from the old system, and what this system posted. Compare with the real incident group. Times are UTC.</p>
+{% if not rows %}<div class="note">No calls yet. They show up here once Node-RED sends a copy of each Active911 alert.</div>{% else %}
+<div class="tablewrap">
+<table>
+  <thead><tr><th>When</th><th>Box</th><th>Call</th><th>Address</th><th>Our units</th><th>Posted</th></tr></thead>
+  <tbody>
+  {% for c in rows %}
+  <tr>
+    <td class="mono small">{{ c.received_at[5:16] }}</td>
+    <td class="mono">{{ c.box or '' }}</td>
+    <td><b>{{ c.code }}</b><div class="muted small">{{ c.description[:60] }}</div></td>
+    <td>{{ c.address }}<div class="muted small">{{ c.city }}</div></td>
+    <td class="mono">{{ loads(c.our_units)|join(', ') or '—' }}</td>
+    <td class="small" style="white-space:pre-line">{{ c.check_text or 'Not ours: nothing posted' }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

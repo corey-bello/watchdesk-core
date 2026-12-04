@@ -89,3 +89,16 @@ def in_roster():
     set_setting("push_last", __import__("time").strftime("%Y-%m-%d %H:%M:%S"))
     status = mirror.after_change(db, changes)
     return jsonify(ok=True, changes=changes, band=status["band"])
+
+
+@bp.route("/in/active911", methods=["POST"])
+def in_active911():
+    """Copy of the Active911 webhook body (Node-RED forwards it)."""
+    if not _token_ok("input"):
+        abort(401)
+    from . import calls
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        abort(400, "Send the Active911 JSON")
+    cid, created, text = calls.handle(body)
+    return jsonify(ok=True, call_id=cid, new=created, posted=text)

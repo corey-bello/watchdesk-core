@@ -47,6 +47,15 @@ def staffing():
     )
 
 
+# ---------------------------------------------------------------- calls
+
+@bp.route("/calls")
+@login_required("viewer")
+def calls_list():
+    rows = get_db().execute("SELECT * FROM calls ORDER BY id DESC LIMIT 100").fetchall()
+    return render_template("manage/calls.html", rows=rows, loads=json.loads)
+
+
 # ---------------------------------------------------------------- members
 
 @bp.route("/manage/members")

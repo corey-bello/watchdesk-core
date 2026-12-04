@@ -1,0 +1,136 @@
+"""Active911 alerts in, dispatch check out.
+
+For now every call uses the Default rule: the units actually alerted, each
+with its standard crew, checked against who's in station. Call categories
+(crew per call type, substitute units) plug in here next.
+"""
+import json
+import re
+
+from . import notify, repo
+from .db import get_db
+from .staffing import assign, unit_state
+
+STATE_WAIT = {
+    "needs_driver": "a driver for {u}",
+    "needs_crew": "crew for {u}",
+    "needs_driver_and_crew": "a driver and crew for {u}",
+    "off_duty": "{u} (off duty)",
+}
+
+
+def parse_alert(body):
+    """Pull the fields we use out of an Active911 webhook body."""
+    alert = (body or {}).get("alert") or {}
+    nm = alert.get("normalized_message") or {}
+    desc = (nm.get("description") or "").strip()
+    box = nm.get("map_code") or None
+    if not box:
+        m = re.search(r"\b(\d{1,3}-\d{1,3})\b", desc)
+        box = m.group(1) if m else None
+
+    def num(v):
+        try:
+            f = float(v)
+            return f if f != 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    return {
+        "a911_id": str(alert.get("id") or ""),
+        "description": desc,
+        "code": re.split(r"[\s\-]+", desc, maxsplit=1)[0].upper() if desc else "",
+        "box": box,
+        "address": nm.get("address") or "",
+        "city": nm.get("city") or "",
+        "lat": num(nm.get("lat")),
+        "lon": num(nm.get("lon")),
+        "units_raw": nm.get("units") or "",
+        "dispatched": nm.get("received") or None,
+    }
+
+
+def our_units_in(units_raw, codes):
+    """Match the alert's units text against our unit codes.
+    Accepts 'E441', '441', 'Engine 441', 'ATV44' style tokens."""
+    found = []
+    by_digits = {}
+    for c in codes:
+        d = re.sub(r"\D", "", c)
+        if d:
+            by_digits.setdefault(d, []).append(c)
+    for token in re.split(r"[,/;]+", str(units_raw or "")):
+        t = token.strip().upper().replace(" ", "")
+        if not t:
+            continue
+        match = None
+        if t in codes:
+            match = t
+        else:
+            d = re.sub(r"\D", "", t)
+            if d in by_digits and len(by_digits[d]) == 1:
+                match = by_digits[d][0]
+            elif d in by_digits:
+                prefix = re.sub(r"\d", "", t)
+                match = next((c for c in by_digits[d] if c.startswith(prefix[:1])), None)
+        if match and match not in found:
+            found.append(match)
+    return found
+
+
+def dispatch_check(alerted, units, people, short_name):
+    """First alerted unit that can be staffed from who's in station."""
+    by_code = {u.code: u for u in units}
+    results = []
+    for code in alerted:
+        u = by_code.get(code)
+        if not u:
+            continue
+        state = unit_state(u, people) if u.in_service else "off_duty"
+        results.append({"unit": code, "state": state})
+        if state == "staffed":
+            crew = assign([u], people)[code]
+            return {"direct": code, "results": results,
+                    "crew": [(seat, p.name) for seat, p in crew]}, f"🟢 {short_name} direct with {code}"
+    waits = [STATE_WAIT.get(r["state"], "{u}").format(u=r["unit"]) for r in results]
+    text = f"🟡 {short_name} received"
+    if waits:
+        text += " · waiting on " + ", ".join(waits)
+    return {"direct": None, "results": results}, text
+
+
+def handle(body):
+    """Store the call, run the dispatch check, post to the incident group.
+    Returns (call_id, created, text)."""
+    db = get_db()
+    a = parse_alert(body)
+    if not a["description"]:
+        return None, False, "no description (not a call)"
+    if a["a911_id"]:
+        row = db.execute("SELECT id, check_text FROM calls WHERE a911_id = ?", (a["a911_id"],)).fetchone()
+        if row:
+            return row["id"], False, row["check_text"]  # Active911 resends; only act once
+
+    units = repo.units()
+    alerted = our_units_in(a["units_raw"], [u.code for u in units])
+    station = db.execute("SELECT name, short_name FROM station WHERE id = 1").fetchone()
+    short = (station["name"].split()[0] if station and station["name"] else "Station")
+    if alerted:
+        check, text = dispatch_check(alerted, units, repo.people(), short)
+        where = " · ".join(x for x in (a["box"] and f"Box {a['box']}", a["description"], a["address"]) if x)
+        text = f"{text}\n{where}"
+    else:
+        check, text = {"direct": None, "results": []}, ""
+
+    cid = db.execute(
+        "INSERT INTO calls (a911_id, dispatched, code, description, box, address, city, lat, lon, "
+        "units_raw, our_units, check_text, check_json, raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (a["a911_id"] or None, a["dispatched"], a["code"], a["description"], a["box"], a["address"],
+         a["city"], a["lat"], a["lon"], a["units_raw"], json.dumps(alerted), text,
+         json.dumps(check), json.dumps(body)[:200000])).lastrowid
+    db.execute("INSERT INTO events (type, payload) VALUES ('call', ?)",
+               (json.dumps({"call_id": cid, "units": alerted, "direct": check.get("direct")}),))
+    if text:
+        notify.send("dispatch", text)
+    db.commit()
+    return cid, True, text

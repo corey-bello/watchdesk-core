@@ -12,7 +12,8 @@ from flask import current_app, g
 # Each entry upgrades the database by one version. Never edit an old entry;
 # add a new one at the end.
 MIGRATIONS = [
-    "schema.sql",  # v1
+    "schema.sql",     # v1
+    "schema_v2.sql",  # v2: calls
 ]
 
 
