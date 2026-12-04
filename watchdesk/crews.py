@@ -32,7 +32,7 @@ from .staffing import Person, Seat, Unit, assign, unit_state, STATE_LABELS
 
 RANK = {"officer": 5, "self": 4, "groupme": 3, "radio": 2, "standby": 2, "system": 1}
 PENDING_MIN_DEFAULT = 30      # a call with nothing enroute stops holding a crew after this
-REMIND_SECS = 120             # crew count reminder
+SETTLE_SECS = 120             # standby waits this long for a crew count after a unit goes
 
 
 # ------------------------------------------------------------------ people and units
@@ -284,7 +284,7 @@ def match_call(db, unit):
 
 def crew_words(count, needed):
     if count is None:
-        return "crew count not reported"
+        return "full crew"
     if needed and count < needed:
         return f"short with {count}"
     return f"full with {count}"
@@ -334,7 +334,7 @@ def start(unit, call, source, status="enroute", announce=True):
                (unit, status, call["id"] if call else None, source))
     if announce:
         word = "enroute" if status == "enroute" else "on scene"
-        notify.send("enroute", f"{'🟣' if status == 'enroute' else '🔵'} {unit} {word}{where} · crew count?")
+        notify.send("enroute", f"{'🟣' if status == 'enroute' else '🔵'} {unit} {word}{where}")
     db.commit()
     recompute()
     return unit + " " + status
@@ -352,18 +352,22 @@ def set_count(unit, count, source, by, announce=True):
         return False, f"{unit} count was set by {r['count_by']}; only they or an officer can change it"
     if r["crew_count"] == count:
         return True, f"{unit} already {crew_words(count, r['needed'])}"
+    need = r["needed"] or 0
+    was_short = r["crew_count"] is not None and need and r["crew_count"] < need
     first = r["crew_count"] is None
     db.execute("UPDATE unit_runs SET crew_count = ?, count_by = ?, count_source = ?, count_rank = ?, "
                "count_at = datetime('now') WHERE id = ?", (count, by, source, rank, r["id"]))
     audit(by, "crew_count", f"{unit}: {count} ({source})")
     words = crew_words(count, r["needed"])
+    short = bool(need) and count < need
     if first:
         text = f"🟣 {unit} {r['status'].replace('_', ' ')} · {words}"
     else:
         text = f"🟣 {unit} now {words}"
-    if r["needed"] and count < r["needed"]:
-        text += f" (needs {r['needed']})"
-    if announce:
+    if short:
+        text += f" (needs {need})"
+    # Enroute already means "full crew"; only a short crew (or short -> full) is worth a message.
+    if announce and (short or was_short):
         notify.send("crew", text)
     db.commit()
     recompute()
@@ -486,14 +490,10 @@ def end(unit, reason, announce=False):
 
 
 def reminders():
-    """Crew count not reported ~2 minutes after the unit went: one reminder per run."""
+    """Housekeeping each pass: end runs nobody closed."""
     db = get_db()
     n = 0
-    for r in db.execute("SELECT * FROM unit_runs WHERE ended_at IS NULL AND crew_count IS NULL AND reminded = 0 "
-                        "AND started_at < datetime('now', ?)", (f"-{REMIND_SECS} seconds",)).fetchall():
-        db.execute("UPDATE unit_runs SET reminded = 1 WHERE id = ?", (r["id"],))
-        notify.send("crew", f"⏱ {r['unit']} crew count not reported · tap it in Watch Desk")
-        n += 1
+    # (No crew-count reminder: enroute means a full crew unless someone reports it short.)
     # Safety: runs nobody closed (no radio, no clear email) end after 6 hours.
     db.execute("UPDATE unit_runs SET ended_at = datetime('now'), end_reason = 'timeout' "
                "WHERE ended_at IS NULL AND started_at < datetime('now', '-6 hours')")
@@ -517,8 +517,15 @@ def _standby(db, snap, announce):
     # A call still waiting for a unit only holds a crew for the second-call check and the band.
     busy = bool(snap["runs"])
     _band, can = band(snap)
+    unsettled = [ri["run"]["unit"] for ri in snap["runs"]
+                 if ri["run"]["crew_count"] is None and not _older_than(ri["run"]["started_at"], SETTLE_SECS)]
     if not busy:
         status, text = "none", ""
+    elif unsettled:
+        # Wait for the crew count (or 2 minutes) so standby is posted once, from the right numbers.
+        set_setting("standby_status", "waiting")
+        set_setting("standby_text", "Standby: waiting on " + ", ".join(unsettled) + " crew")
+        return
     elif get_setting("standby_manual", "") and get_setting("standby_status", "") == "confirmed":
         status, text = "confirmed", f"🟢 Standby crew confirmed (manual: {get_setting('standby_manual')})"
     elif can:
@@ -527,6 +534,8 @@ def _standby(db, snap, announce):
         status, text = "pending", "🟡 Standby crew pending"
     last = get_setting("standby_status", "none")
     last_text = get_setting("standby_text", "")
+    if last == "waiting":
+        last, last_text = "none", ""   # the first standby post after a unit went: no "now"
     if status == "none":
         set_setting("standby_manual", "")
         set_setting("standby_roster", "")
@@ -540,7 +549,22 @@ def _standby(db, snap, announce):
     elif status != "none":
         word = "now " if last not in ("none", "") else ""
         shown = text.replace("Standby crew ", "Standby crew " + word, 1)
-        notify.send("standby", f"{shown} · {len(snap['pool'])} in station")
+        notify.send("standby", f"{shown} · {left_in_station(snap)} in station")
+
+
+def _older_than(ts, secs):
+    from datetime import datetime, timezone
+    try:
+        t = datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - t).total_seconds() >= secs
+    except Exception:
+        return True
+
+
+def left_in_station(snap):
+    """People actually still in station: everyone not named on a unit, minus the unnamed rest of each crew."""
+    gone = sum(len(u.seats) for u in snap["fixed"])
+    return max(0, len(snap["pool"]) - gone)
 
 
 def station(db=None):
@@ -548,7 +572,7 @@ def station(db=None):
     db = db or get_db()
     snap = snapshot(db)
     b, _can = band(snap)
-    return {"band": b, "strip": strip(snap), "in_station": len(snap["pool"]),
+    return {"band": b, "strip": strip(snap), "in_station": left_in_station(snap),
             "drivers": sum(1 for p in snap["pool"] if p.quals), "snap": snap}
 
 

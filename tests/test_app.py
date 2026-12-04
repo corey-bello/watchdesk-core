@@ -424,7 +424,12 @@ def test_second_call_uses_people_left(client, monkeypatch):
     assert d["standby"]["status"] == "none"
     client.post("/api/run/enroute", json={"unit": "E441", "call_id": d["calls"][0]["id"]}, headers={"X-CSRF": tok})
     time.sleep(0.2)
-    assert any("Standby crew pending" in t for t in sent)  # E441 out with (assumed) 4: nobody left
+    assert not any("Standby" in t for t in sent)          # waits for the crew count (or 2 minutes)
+    assert client.get("/api/live").get_json()["standby"]["status"] == "waiting"
+    client.post("/api/run/count", json={"unit": "E441", "count": 4}, headers={"X-CSRF": tok})
+    time.sleep(0.2)
+    assert any("Standby crew pending" in t for t in sent)  # E441 out with 4: nobody left
+    assert client.get("/api/staffing").get_json()["in_station"] == 0
     # Call 2 while E441 is out: S442 has nobody left -> received, not direct.
     posted = call("TRBRD - TROUBLE BREATHING", "S442", four, keep_previous=True)
     assert "received" in posted, posted
@@ -492,8 +497,10 @@ def test_live_screen_and_actions(client, monkeypatch):
     r = client.post("/api/run/count", json={"unit": "E441", "count": 4}, headers=H).get_json()
     assert "now full with 4" in r["detail"]
     time.sleep(0.2)
-    assert any("E441 enroute" in t and "crew count?" in t for t in sent)
+    enr = [t for t in sent if "E441 enroute" in t]
+    assert enr and "crew count" not in enr[0]                       # enroute = full crew, nothing to ask
     assert any("E441 enroute · short with 3 (needs 4)" in t for t in sent)
+    assert any("E441 now full with 4" in t for t in sent)          # short -> full is worth a message
     # Officer puts a named rider on E441 -> leaves the in-station list
     mid = d["in_station"][0]["id"]
     assert client.post("/api/run/rider", json={"unit": "E441", "member_id": mid}, headers=H).get_json()["ok"]
@@ -617,10 +624,11 @@ def test_no_assumptions_standin_reassign_roster(client, monkeypatch):
     live = client.get("/api/live").get_json()
     u = {x["unit"]: x for x in live["calls"][0]["units"]}
     assert u["SU448"]["status"] == "enroute" and u["SU448"]["needed"] == 2
-    # Crew count 2 -> full for a medical; standby: 2 left can staff a unit
+    # Crew count 2 -> full for a medical: recorded silently (enroute already said full)
     client.post("/api/run/count", json={"unit": "SU448", "count": 2}, headers=X)
     time.sleep(0.2)
-    assert any("SU448 enroute · full with 2" in t for t in sent)
+    assert not any("full with 2" in t for t in sent)
+    assert any(t.startswith("🟡 Standby crew pending") for t in sent)   # posted once the count is in (2 left: not enough for E441/S442)
     st = client.get("/api/staffing").get_json()
     assert st["band"]["text"].endswith("2 out on SU448")
     # SU448 is picked up for a cardiac arrest (needs 4) -> short with 2, needs 2 more

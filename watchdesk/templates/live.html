@@ -207,7 +207,8 @@ function personRow(p){
 function normal(){
   const sb = data.standby.status;
   const head = sb === 'none' ? `In station · ${data.in_station.length}` :
-    `Standby · ${data.in_station.length} <span style="color:${sb==='confirmed'?'var(--green)':'var(--yellow)'}">· crew ${sb}</span>`;
+    sb === 'waiting' ? `Standby · <span style="color:var(--muted)">${esc(data.standby.text.replace('Standby: ', ''))}</span>` :
+    `Standby · ${data.in_station_count} <span style="color:${sb==='confirmed'?'var(--green)':'var(--yellow)'}">· crew ${sb}</span>`;
   const riding = data.runs.map(r => `<div style="margin-top:8px"><span class="mono" style="font-size:17px;font-weight:700">On ${esc(r.unit)}</span>
      <span class="crew ${r.count==null?'unk':(r.short?'short':'full')}" style="font-size:15px">${esc(r.words)}</span>
      <div class="people" style="padding-left:16px;margin-top:8px">${r.crew.map(personRow).join('')}</div></div>`).join('');
@@ -297,7 +298,7 @@ function callView(c, compact){
       ${u.count != null && u.crew.length < u.count ? `<small style="color:var(--muted);padding:4px 0">+${u.count - u.crew.length} not named</small>` : ''}`).join('');
   const sb = data.standby.status;
   const canRoster = ME().can_report && !KIOSK && data.runs.length && data.in_station.length;
-  const standby = `<div class="u" style="color:var(--muted)">${sb==='none'?'In station':'Standby'} ${sb==='confirmed'?'<span style="color:var(--green)">· crew confirmed</span>':sb==='pending'?'<span style="color:var(--yellow)">· crew pending</span>':''}</div>
+  const standby = `<div class="u" style="color:var(--muted)">${sb==='none'?'In station':'Standby'} ${sb==='confirmed'?'<span style="color:var(--green)">· crew confirmed</span>':sb==='pending'?'<span style="color:var(--yellow)">· crew pending</span>':sb==='waiting'?`<span>· ${esc(data.standby.text.replace('Standby: ', ''))}</span>`:''}</div>
       ${data.in_station.map(p => personButton(p, `<small>${esc(p.roles)}</small>`)).join('') || '<small style="color:var(--muted)">Nobody</small>'}
       ${canRoster ? '<button style="justify-content:center;background:var(--surface2)" onclick="rosterDialog()">Confirm who\'s still in station</button>' : ''}
       ${sb==='pending' && data.can_edit ? '<button style="justify-content:center;background:var(--surface2)" onclick="confirmStandby()">Confirm standby crew</button>' : ''}`;
@@ -306,14 +307,14 @@ function callView(c, compact){
       ${compact ? `<div style="display:flex;justify-content:space-between;gap:8px"><span class="mono" style="color:var(--pink);font-weight:700">${esc(c.box||'')}</span><button class="btn" onclick="dismissCall(${c.id})">Dismiss</button></div>` : ''}
       <div class="title">${esc(title)}</div><div class="addr">${esc(c.address||'')}${c.city?', '+esc(c.city):''}</div>
       <div class="timerrow"><div style="flex:1;min-width:0"><div class="timer" data-t0="${c.dispatched_epoch}">${mmss(c.elapsed)}</div>
-        <div style="margin-top:8px;font-size:17px"><span style="color:var(--muted)">since dispatch · </span><b>Response check at ${mmss(c.check_at)}</b></div>
-        <div class="bar ${over?'over':''}"><div style="width:${pct}%"></div></div>${units}${radioWarn()}</div>
+        <div style="margin-top:8px;font-size:17px"><span style="color:var(--muted)">since dispatch</span>${out.length ? '' : ` · <b>Response check at ${mmss(c.check_at)}</b>`}</div>
+        ${out.length ? '' : `<div class="bar ${over?'over':''}"><div style="width:${pct}%"></div></div>`}${units}${radioWarn()}</div>
         ${!compact && c.lat && c.lon ? `<div class="map" id="map-${c.id}"></div>` : ''}</div>
       <div style="margin-top:auto;padding:14px 0;font-size:18px;color:var(--text2);white-space:pre-line">${esc((c.check_text||'').split('\n')[0])}</div>
       ${c.lat && c.lon ? `<a class="btn" style="align-self:flex-start;margin-bottom:12px" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}">Open in Maps ›</a>` : ''}
     </div>
     ${compact ? '' : `<div class="who" style="min-width:0"><div style="font-size:21px;font-weight:700">Who's out</div>${who || '<small style="color:var(--muted)">No unit out yet</small>'}${standby}
-      <div class="second ${data.band.color}" style="background:var(--${data.band.color})"><b>IF A SECOND CALL COMES IN</b><div>${esc(data.band.text.split(' · ')[0])} · ${data.in_station.length} in station</div></div></div>`}
+      <div class="second ${data.band.color}" style="background:var(--${data.band.color})"><b>IF A SECOND CALL COMES IN</b><div>${esc(data.band.text.split(' · ')[0])} · ${data.in_station_count} in station</div></div></div>`}
   </div>`;
 }
 function personButton(p, small){
@@ -331,7 +332,7 @@ function callMode(){
   const cols = calls.length === 1 ? '1fr' : '1fr 1fr';
   return hdr + `<div class="callgrid ${calls.length>1?'compact':''}" style="grid-template-columns:${cols}">${calls.map(c => callView(c, calls.length>1)).join('')}</div>`
     + (more > 0 ? `<div class="foot">+${more} more active call${more>1?'s':''}</div>` : '')
-    + (calls.length > 1 ? `<div class="band ${data.band.color}" style="padding:12px 32px"><span class="text" style="font-size:24px">If a second call: ${esc(data.band.text.split(' · ')[0])}</span><span class="meta">${data.in_station.length} in station</span></div>` : '');
+    + (calls.length > 1 ? `<div class="band ${data.band.color}" style="padding:12px 32px"><span class="text" style="font-size:24px">If a second call: ${esc(data.band.text.split(' · ')[0])}</span><span class="meta">${data.in_station_count} in station</span></div>` : '');
 }
 
 function render(){
