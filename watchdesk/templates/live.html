@@ -371,7 +371,7 @@ function tick(){
   if(!data) return;
   const now = Date.now()/1000 - offset/1000;
   const ck = document.getElementById('clock'); if(ck) ck.textContent = fmtTime(now,{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  document.querySelectorAll('.timer').forEach(el => { el.textContent = mmss(Math.max(0, Math.floor(now - Number(el.dataset.t0)))); });
+  document.querySelectorAll('.timer[data-t0]').forEach(el => { el.textContent = mmss(Math.max(0, Math.floor(now - Number(el.dataset.t0)))); });
 }
 
 function personMenu(id, name){
