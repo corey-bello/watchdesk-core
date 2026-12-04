@@ -80,7 +80,7 @@
     {% if mir.radio_error %}<span class="small" style="color:var(--red)">{{ mir.radio_error }}</span>{% elif mir.radio_enabled == '1' %}<span class="small s-staffed">OK</span>{% endif %}
   </div>
   <div class="note small" style="margin-bottom:14px"><b>Now:</b> {{ mir.radio_health.text }}<br>
-    <span class="muted">Last radio traffic heard: {{ mir.radio_heard or 'never (no heartbeat yet: add the Node-RED copy off /scanner-transcript)' }}. The station screen shows a Radio live / offline / no traffic light; turn on "Radio monitor offline" under Notifications to get a push.</span></div>
+    <span class="muted">Last radio traffic heard: {{ mir.radio_heard or 'never (no heartbeat yet: add the Node-RED copy off /scanner-transcript)' }}. The station screen shows a red "Radio offline" (or yellow "No radio traffic") only when it isn't working; turn on "Radio monitor offline" under Notifications to get a push.</span></div>
   <div class="row" style="align-items:flex-end">
     <div class="field" style="flex:1;min-width:240px"><label>Status board URL</label><input name="radio_url" class="mono small" value="{{ mir.radio_url }}"></div>
     <div class="field"><label>Warn after no radio traffic for (min)</label><input name="radio_quiet_min" type="number" min="10" value="{{ mir.radio_quiet_min }}" style="width:110px"></div>

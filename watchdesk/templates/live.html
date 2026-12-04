@@ -159,7 +159,7 @@ function header(){
 }
 
 function radioPill(){
-  const r = data.radio; if(!r || r.state === 'off') return '';
+  const r = data.radio; if(!r || r.state === 'off' || r.state === 'ok') return '';  // only shown when it's down
   const col = {ok:'var(--green)', quiet:'var(--yellow)', down:'var(--red)'}[r.state];
   return `<div class="radio r-${r.state}" title="${esc(r.text)}"><i style="background:${col}"></i><em>${esc(r.short)}</em></div>`;
 }
