@@ -20,8 +20,12 @@ from .db import get_setting, set_setting
 from .staffing import station_status
 
 
-def fetch(url, timeout=8):
-    req = urllib.request.Request(url, headers={"User-Agent": "watchdesk-mirror"})
+def fetch(url, timeout=8, user="", password=""):
+    headers = {"User-Agent": "watchdesk-mirror"}
+    if user:
+        import base64
+        headers["Authorization"] = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read().decode("utf-8"))
     roster = data.get("roster", data if isinstance(data, list) else [])
@@ -30,7 +34,7 @@ def fetch(url, timeout=8):
 
 def sync(db, url):
     """Make on_duty match the old system. Returns a summary dict."""
-    remote = fetch(url)
+    remote = fetch(url, user=get_setting("mirror_user", ""), password=get_setting("mirror_password", ""))
     fob_owner = {r["key_code"]: r["member_id"] for r in db.execute("SELECT * FROM fobs")}
     names = {r["id"]: f"{r['first'][:1]}. {r['last']}" for r in db.execute("SELECT id, first, last FROM members")}
 

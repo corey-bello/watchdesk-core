@@ -24,6 +24,8 @@
   </div>
   <div class="grid2">
     <div class="field" style="grid-column: span 2"><label>Old system roster URL</label><input name="mirror_url" class="mono small" value="{{ mir.url }}"></div>
+    <div class="field"><label>Node-RED login (httpNodeAuth user)</label><input name="mirror_user" value="{{ mir.user }}" autocomplete="off"></div>
+    <div class="field"><label>Password {% if mir.has_password %}(saved; leave blank to keep){% endif %}</label><input type="password" name="mirror_password" autocomplete="new-password"></div>
     <div class="field"><label>Check every (seconds)</label><input type="number" name="mirror_interval" min="5" value="{{ mir.interval }}"></div>
     <div class="field"><label>Status</label>
       <div class="small" style="padding-top:8px">{% if mir.last_error %}<span style="color:var(--red)">{{ mir.last_error }}</span>{% elif mir.last_ok %}<span class="s-staffed">OK</span> · last {{ mir.last_ok }}{% else %}<span class="muted">Not run yet</span>{% endif %}</div></div>

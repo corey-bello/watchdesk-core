@@ -443,6 +443,9 @@ def integrations():
         set_setting("mirror_enabled", "1" if f.get("mirror_enabled") else "0")
         set_setting("mirror_url", f.get("mirror_url", "").strip())
         set_setting("mirror_interval", str(max(5, int(f.get("mirror_interval") or 15))))
+        set_setting("mirror_user", f.get("mirror_user", "").strip())
+        if f.get("mirror_password"):  # blank = keep the saved one
+            set_setting("mirror_password", f["mirror_password"])
         audit(actor(), "integrations_saved", "GroupMe, mirror")
         action = f.get("action", "save")
         if action == "mirror_now":
@@ -472,7 +475,8 @@ def integrations():
         return redirect(url_for("manage.integrations"))
     mir = {k: get_setting("mirror_" + k, d) for k, d in
            (("enabled", "0"), ("url", "http://192.168.1.130:1880/api/ops/roster"),
-            ("interval", "15"), ("last_ok", ""), ("last_error", ""))}
+            ("interval", "15"), ("last_ok", ""), ("last_error", ""), ("user", ""))}
+    mir["has_password"] = bool(get_setting("mirror_password", ""))
     return render_template("manage/integrations.html", gm=notify.groupme_config(), mir=mir)
 
 
