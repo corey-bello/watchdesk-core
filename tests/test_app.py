@@ -504,3 +504,14 @@ def test_test_call_button(client, monkeypatch):
     r = client.post("/calls/test", data={"csrf": tok, "action": "clear"}, follow_redirects=True)
     assert "Cleared 1 test call" in r.get_data(as_text=True)
     assert client.get("/api/live").get_json()["calls"] == []
+
+
+def test_two_test_calls_split_and_timer(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"]})
+    client.post("/calls/test", data={"csrf": tok, "code": "SFRESD", "units": ["S442"]})
+    d = client.get("/api/live").get_json()
+    assert len(d["calls"]) == 2
+    assert all(c["elapsed"] < 30 for c in d["calls"])   # dispatch time is station local, not UTC
+    client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"]})
+    assert len(client.get("/api/live").get_json()["calls"]) == 3

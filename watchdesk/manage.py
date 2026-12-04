@@ -79,8 +79,11 @@ def test_call():
     units = " ".join(f.getlist("units")) or "E441"
     code = (f.get("code") or "TRBRD").strip().upper()
     desc = f"{code} - TEST CALL"
-    now = _t.localtime()
-    body = {"alert": {"id": f"test-{int(_t.time())}", "normalized_message": {
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    tzname = (db.execute("SELECT timezone FROM station WHERE id = 1").fetchone() or {"timezone": "America/New_York"})["timezone"]
+    now = datetime.now(ZoneInfo(tzname)).timetuple()   # the page's DATE/TIME are station local time
+    body = {"alert": {"id": f"test-{int(_t.time() * 1000)}", "normalized_message": {
         "description": desc, "units": units, "map_code": "044-09",
         "address": f.get("address") or "TEST ADDRESS", "city": "HEREFORD",
         "lat": f.get("lat") or "", "lon": f.get("lon") or "",

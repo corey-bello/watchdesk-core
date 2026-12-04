@@ -148,6 +148,9 @@ def handle(body):
         check, text = dispatch_check(alerted, units, repo.people(keep_riders_of=alerted), short, category)
         if category is not None:
             check["category"] = category["name"]
+        # A stand-in unit that makes us direct is going too: track it with the call.
+        if check.get("direct") and check["direct"] not in alerted:
+            alerted = alerted + [check["direct"]]
         where = " · ".join(x for x in (a["box"] and f"Box {a['box']}", a["description"], a["address"]) if x)
         text = f"{text}\n{where}"
     else:

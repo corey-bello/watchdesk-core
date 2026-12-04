@@ -107,6 +107,14 @@ def build():
             continue
         c = active.setdefault(call["id"], {"call": call, "units": []})
         c["units"].append({"unit": code, "status": ustatus, "crew": riding.get(code, [])})
+    # Test calls each get their own panel, even when they share units.
+    for call in db.execute("SELECT * FROM calls WHERE a911_id LIKE 'test-%' AND received_at > datetime('now', '-30 minutes')"):
+        if call["id"] in dismissed or call["id"] in active:
+            continue
+        cleared = {r["unit"] for r in db.execute("SELECT unit FROM unit_clears WHERE call_id = ?", (call["id"],))}
+        units_left = [u for u in json.loads(call["our_units"] or "[]") if u not in cleared]
+        if units_left:
+            active[call["id"]] = {"call": call, "units": [{"unit": u, "status": "alerted", "crew": []} for u in units_left]}
     now = time.time()
     check_secs = int(get_setting("response_check_seconds", "180") or 180)
     calls_out = []

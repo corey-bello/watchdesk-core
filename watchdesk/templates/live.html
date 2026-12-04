@@ -78,7 +78,7 @@ button.unit{cursor:pointer}
 .ustat{display:flex;align-items:baseline;gap:18px;margin-top:12px}
 .ustat .c{font-family:var(--mono);font-size:28px;font-weight:700;width:120px}
 .ustat .s{font-size:21px;font-weight:800;letter-spacing:.04em}
-.map{width:300px;height:300px;border-radius:8px;overflow:hidden;background:#15181c;flex:none}
+.map{width:380px;height:340px;border-radius:8px;overflow:hidden;background:#15181c;flex:none}
 .who{display:flex;flex-direction:column;gap:8px}
 .who .u{font-size:15px;font-weight:600;margin-top:10px}
 .who button,.who .p{all:unset;font:600 18px Inter,sans-serif;color:#fff;background:var(--surface);border-radius:8px;padding:10px 14px;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:12px;box-sizing:border-box}
@@ -260,8 +260,14 @@ function render(){
   });
 }
 
+let lastKey = '';
 async function load(){
-  try { data = await api('/api/live'); offset = Date.now() - data.now*1000; render(); }
+  try {
+    data = await api('/api/live'); offset = Date.now() - data.now*1000;
+    // Only redraw when something changed (keeps the map from flickering); timers tick on their own.
+    const key = JSON.stringify(data, (k, v) => (k === 'now' || k === 'elapsed') ? undefined : v);
+    if (key !== lastKey) { lastKey = key; render(); }
+  }
   catch(e){ if(String(e.message)==='401') location.reload(); }
 }
 
