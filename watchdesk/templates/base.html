@@ -24,6 +24,7 @@
     {% if role_at_least('admin') %}
     <a href="{{ url_for('manage.ranks') }}" class="{{ 'on' if ep == 'manage.ranks' }}">Ranks</a>
     <a href="{{ url_for('manage.roster_import') }}" class="{{ 'on' if ep == 'manage.roster_import' }}">Import</a>
+    <a href="{{ url_for('manage.integrations') }}" class="{{ 'on' if ep == 'manage.integrations' }}">Integrations</a>
     <a href="{{ url_for('manage.users') }}" class="{{ 'on' if ep == 'manage.users' }}">Users</a>
     <a href="{{ url_for('manage.station_settings') }}" class="{{ 'on' if ep == 'manage.station_settings' }}">Station</a>
     <a href="{{ url_for('manage.audit_log') }}" class="{{ 'on' if ep == 'manage.audit_log' }}">Audit</a>

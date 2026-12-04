@@ -109,3 +109,20 @@ def test_api_requires_login(client):
     setup_admin(client)
     client.post("/logout", data={"csrf": csrf(client, "/manage/units")})
     assert client.get("/api/staffing").status_code == 401
+
+
+def test_integrations_and_duty_message(client, monkeypatch):
+    sent = []
+    import watchdesk.notify as n
+    monkeypatch.setattr(n, "_post", lambda bot, text: sent.append((bot, text)) or 202)
+    tok = setup_admin(client)
+    client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    r = client.post("/manage/integrations", data={
+        "csrf": tok, "groupme_enabled": "1", "groupme_staffing_bot": "S1",
+        "groupme_incident_bot": "I1", "groupme_prefix": "[TEST]", "action": "test_incident"},
+        follow_redirects=True)
+    assert "Sent." in r.get_data(as_text=True)
+    assert sent[-1][0] == "I1" and sent[-1][1].startswith("[TEST] ")
+    client.post("/manage/units/E441/duty", data={"csrf": tok, "status": "off_duty"})
+    import time; time.sleep(0.2)
+    assert sent[-1][0] == "S1" and "E441 OFF DUTY" in sent[-1][1]

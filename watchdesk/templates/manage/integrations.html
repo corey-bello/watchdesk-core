@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Integrations{% endblock %}
+{% block body %}
+<h1>Integrations</h1>
+<p class="lede">Where messages go. While testing, point both groups at your test bot.</p>
+
+<form method="post" class="card" style="max-width:760px">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <h2 style="margin-top:0">GroupMe</h2>
+  <div class="row" style="margin-bottom:14px">
+    <label class="check"><input type="checkbox" name="groupme_enabled" value="1" {{ 'checked' if gm.enabled }}> Send messages to GroupMe</label>
+  </div>
+  <div class="field"><label>Staffing group bot ID (status color changes, unit on/off duty)</label>
+    <input name="groupme_staffing_bot" class="mono" value="{{ gm.staffing_bot }}" autocomplete="off"></div>
+  <div class="field"><label>Incident group bot ID (dispatch, enroute, response check, clear, standby)</label>
+    <input name="groupme_incident_bot" class="mono" value="{{ gm.incident_bot }}" autocomplete="off"></div>
+  <div class="field"><label>Put this in front of every message (optional, e.g. [TEST])</label>
+    <input name="groupme_prefix" value="{{ gm.prefix }}"></div>
+  <p class="muted small">Bot IDs are in GroupMe's developer site (dev.groupme.com → Bots). Anyone with a bot ID can post as that bot, so treat it like a password.</p>
+  <div class="row">
+    <button class="primary" type="submit" name="action" value="save">Save</button>
+    <button type="submit" name="action" value="test_staffing">Save and send a test to the staffing group</button>
+    <button type="submit" name="action" value="test_incident">Save and send a test to the incident group</button>
+  </div>
+</form>
+{% endblock %}

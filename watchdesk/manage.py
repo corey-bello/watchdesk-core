@@ -8,7 +8,7 @@ from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_templat
                    request, url_for)
 from werkzeug.security import generate_password_hash
 
-from . import importer, repo
+from . import importer, notify, repo
 from .auth import ROLES, actor, login_required, password_problem
 from .db import audit, event, get_db, get_setting, set_setting
 from .staffing import STATE_LABELS, station_status
@@ -187,6 +187,10 @@ def unit_duty(code):
         "WHERE code = ?", (status, actor(), code))
     audit(actor(), "unit_duty", f"{code}: {unit['duty_status']} → {status}")
     event("unit_duty", {"unit": code, "status": status})
+    band = station_status(repo.units(), repo.people())["band"]["text"]
+    words = {"on_duty": "ON DUTY", "off_duty": "OFF DUTY", "oos": "OUT OF SERVICE"}[status]
+    icon = "🟢" if status == "on_duty" else "⚪"
+    notify.send("unit_duty", f"{icon} {code} {words} · {band}")
     db.commit()
     return redirect(request.referrer or url_for("manage.units"))
 
@@ -423,6 +427,32 @@ def roster_import():
     existing = {r["losap"] for r in db.execute("SELECT losap FROM members WHERE losap IS NOT NULL")}
     return render_template("manage/import.html", url=url, preview=preview, problems=problems,
                            units=units, existing=existing)
+
+
+# ---------------------------------------------------------------- integrations
+
+@bp.route("/manage/integrations", methods=["GET", "POST"])
+@login_required("admin")
+def integrations():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        set_setting("groupme_enabled", "1" if f.get("groupme_enabled") else "0")
+        for k in ("groupme_staffing_bot", "groupme_incident_bot", "groupme_prefix"):
+            set_setting(k, f.get(k, "").strip())
+        audit(actor(), "integrations_saved", "GroupMe")
+        action = f.get("action", "save")
+        if action in ("test_staffing", "test_incident"):
+            kind = "test" if action == "test_staffing" else "test_incident"
+            group = "staffing" if kind == "test" else "incident"
+            ok, detail = notify.send(kind, f"Watch Desk test message to the {group} group "
+                                     f"(sent by {actor()}). Ignore.", wait=True)
+            flash(("Sent. Check GroupMe. " if ok else "Not sent: ") + detail)
+        else:
+            flash("Saved.")
+        db.commit()
+        return redirect(url_for("manage.integrations"))
+    return render_template("manage/integrations.html", gm=notify.groupme_config())
 
 
 # ---------------------------------------------------------------- audit
