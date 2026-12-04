@@ -81,16 +81,32 @@ def test_call():
     desc = f"{code} - TEST CALL"
     from datetime import datetime
     from zoneinfo import ZoneInfo
+    lat, lon = f.get("lat") or "", f.get("lon") or ""
+    if not lat and f.get("address"):
+        # Real calls carry GPS from the page; a test call looks its address up (OpenStreetMap).
+        try:
+            import urllib.parse, urllib.request
+            q = urllib.parse.urlencode({"q": f["address"] + ", " + (f.get("town") or "Baltimore County, MD"),
+                                        "format": "json", "limit": 1, "countrycodes": "us"})
+            req = urllib.request.Request("https://nominatim.openstreetmap.org/search?" + q,
+                                         headers={"User-Agent": "watchdesk-test-call"})
+            hit = json.loads(urllib.request.urlopen(req, timeout=6).read().decode())
+            if hit:
+                lat, lon = hit[0]["lat"], hit[0]["lon"]
+        except Exception:
+            pass
     tzname = (db.execute("SELECT timezone FROM station WHERE id = 1").fetchone() or {"timezone": "America/New_York"})["timezone"]
     now = datetime.now(ZoneInfo(tzname)).timetuple()   # the page's DATE/TIME are station local time
     body = {"alert": {"id": f"test-{int(_t.time() * 1000)}", "normalized_message": {
         "description": desc, "units": units, "map_code": "044-09",
         "address": f.get("address") or "TEST ADDRESS", "city": "HEREFORD",
-        "lat": f.get("lat") or "", "lon": f.get("lon") or "",
+        "lat": lat, "lon": lon,
         "details": f"DATE: {_t.strftime('%m-%d-%y', now)} TIME: {_t.strftime('%H:%M:%S', now)}"}}}
     cid, created, text = calls_mod.handle(body)
     audit(actor(), "test_call", f"{code} {units}")
-    flash(f"Test call sent: {text.splitlines()[0] if text else 'not ours (no unit matched)'}. Open the station screen to see call mode.")
+    flash(f"Test call sent: {text.splitlines()[0] if text else 'not ours (no unit matched)'}. "
+          + ("Map: found the address. " if lat else "Map: address not found, so no pin. ")
+          + "Open the station screen to see call mode.")
     return redirect(url_for("manage.calls_list"))
 
 

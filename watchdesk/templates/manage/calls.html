@@ -13,7 +13,7 @@
       <option value="{{ c }}">{{ lbl }}</option>{% endfor %}</select></div>
     <div><label>Units alerted</label><div class="row">{% for u in units %}<label class="check"><input type="checkbox" name="units" value="{{ u.code }}" {{ 'checked' if u.code == 'E441' }}> <span class="mono">{{ u.code }}</span></label>{% endfor %}</div></div>
     <div style="min-width:200px;flex:1"><label>Address</label><input name="address" value="2029 MONKTON RD"></div>
-    <input type="hidden" name="lat" value="39.5917"><input type="hidden" name="lon" value="-76.6602">
+    <div style="min-width:160px"><label>Town</label><input name="town" value="Monkton, MD"></div>
     <button class="primary" type="submit">Send test call</button>
     {% if has_tests %}<button class="danger" type="submit" name="action" value="clear">Clear test calls</button>{% endif %}
   </div>
