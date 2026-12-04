@@ -31,7 +31,11 @@ def parse(text):
         m = re.search(rf"\b{letter}\s+([\d:]+)\s+{nxt}\b", t, re.I)
         return m.group(1) if m else None
 
+    cad = re.search(r"\bcc#\s*(\S+)", t, re.I)
+    box = re.search(r"\bb\s+(\d{1,3}-\d{1,3})\b", t, re.I)
     return {
+        "cad": cad.group(1) if cad else None,          # e.g. F1203-263370085
+        "box": box.group(1) if box else None,
         "unit": unit.group(1),
         "d": field("d", "e"),
         "e": field("e", "a"),
@@ -76,11 +80,30 @@ def handle(text):
         return None, f"{p['unit']} isn't one of our units (ignored)"
     unit = mine[0]
 
-    # Link to the most recent call in the last 12 h that alerted this unit and has no clear for it yet.
-    call = db.execute(
+    # 1) Same CAD number as an earlier clear, or found in the Active911 alert text.
+    call = None
+    cad_num = re.sub(r"^\D*\d*-", "", p["cad"]) if p["cad"] else None   # F1203-263370085 -> 263370085
+    if cad_num:
+        call = db.execute("SELECT * FROM calls WHERE cad = ? ORDER BY id DESC LIMIT 1", (cad_num,)).fetchone() \
+            or db.execute("SELECT * FROM calls WHERE received_at > datetime('now', '-24 hours') AND raw LIKE ? "
+                          "ORDER BY id DESC LIMIT 1", (f"%{cad_num}%",)).fetchone()
+    # 2) Same box, alerted this unit, last 12 h.
+    if call is None and p["box"]:
+        call = db.execute(
+            "SELECT * FROM calls WHERE received_at > datetime('now', '-12 hours') AND box = ? AND our_units LIKE ? "
+            "ORDER BY id DESC LIMIT 1", (p["box"], f'%"{unit}"%')).fetchone()
+    # 3) Most recent call in the last 12 h that alerted this unit and has no clear for it yet.
+    if call is None:
+        call = db.execute(
         "SELECT * FROM calls WHERE received_at > datetime('now', '-12 hours') AND our_units LIKE ? "
         "AND id NOT IN (SELECT call_id FROM unit_clears WHERE unit = ? AND call_id IS NOT NULL) "
         "ORDER BY id DESC LIMIT 1", (f'%"{unit}"%', unit)).fetchone()
+    if call is not None and cad_num and not call["cad"]:
+        db.execute("UPDATE calls SET cad = ? WHERE id = ?", (cad_num, call["id"]))
+    if call is not None and unit not in json.loads(call["our_units"] or "[]"):
+        units_on = json.loads(call["our_units"] or "[]") + [unit]
+        db.execute("UPDATE calls SET our_units = ? WHERE id = ?", (json.dumps(units_on), call["id"]))
+        call = db.execute("SELECT * FROM calls WHERE id = ?", (call["id"],)).fetchone()
     if call is None:
         # A unit that went on a call it wasn't alerted for (e.g. SU448 taking E441's call):
         # attach it to the most recent call of ours in the last 3 hours, and add it to that call.
@@ -97,8 +120,9 @@ def handle(text):
     if dup:
         return dup["id"], "duplicate (ignored)"
     cid = db.execute(
-        "INSERT INTO unit_clears (call_id, unit, dispatched, enroute, arrived, cleared, raw) VALUES (?,?,?,?,?,?,?)",
-        (call["id"] if call else None, unit, p["d"], p["e"], p["a"], p["c"], text[:5000])).lastrowid
+        "INSERT INTO unit_clears (call_id, unit, dispatched, enroute, arrived, cleared, raw, cad, box) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        (call["id"] if call else None, unit, p["d"], p["e"], p["a"], p["c"], text[:5000], cad_num, p["box"])).lastrowid
     db.execute("INSERT INTO events (type, payload) VALUES ('unit_clear', ?)",
                (json.dumps({"unit": unit, "call_id": call["id"] if call else None, "enroute": p["e"]}),))
     if call:

@@ -293,3 +293,22 @@ def test_su448_takes_e441_call(client, monkeypatch):
     clear("SU448", "17:01:00", "17:40:00")
     page = client.get("/calls").get_data(as_text=True)
     assert "<b>SU448</b>" in page and "E441 cxl" in page
+
+
+def test_clear_matches_by_cad(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    call("ELEVMALF - ELEVATOR MALFUNCTION - PERSONS INSIDE", "E441", ["K1"])
+    real = ("CodeMessaging Message: b 039-25 cc# F1203-263370085 unit E441 l 201 INTERNATIONAL CIR # g "
+            "39.49608384,-76.66026025 d 07:58:57 e 00:00:00 a 00:00:00 t 00:00:00 h 00:00:00 c 08:03:23 "
+            "title ELEVMALF - ELEVATOR MALFUNCTION - PERSONS INSIDE")
+    r = client.post("/api/in/cleartimes", json={"body": real}, headers=H).get_json()
+    assert "E441" in r["result"] and "ELEVMALF" in r["result"]
+    # A newer, unrelated call comes in; SU448's clear for the elevator call must still match by CAD.
+    call("TRBRD - TROUBLE BREATHING", "E441", ["K1"])
+    su = real.replace("unit E441", "unit SU448").replace("e 00:00:00 a", "e 08:00:10 a")
+    r = client.post("/api/in/cleartimes", json={"body": su}, headers=H).get_json()
+    assert "ELEVMALF" in r["result"] and "SU448 clear" in r["result"]
+    page = client.get("/calls").get_data(as_text=True)
+    assert "<b>SU448</b>" in page and "E441 cxl" in page
