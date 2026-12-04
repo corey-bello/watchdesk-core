@@ -228,14 +228,16 @@ def page():
     if not _can_view():
         from flask import redirect, url_for
         return redirect(url_for("auth.login", next=request.full_path))
-    return render_template("live.html", kiosk=request.args.get("k", ""))
+    from . import __version__
+    return render_template("live.html", kiosk=request.args.get("k", ""), build=__version__)
 
 
 @bp.route("/api/live")
 def api_live():
     if not _can_view():
         abort(401)
-    return jsonify(build())
+    from . import __version__
+    return jsonify(dict(build(), version=__version__))
 
 
 def _officer():

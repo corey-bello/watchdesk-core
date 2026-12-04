@@ -892,3 +892,10 @@ def test_crew_checklist_and_member_naming(client, monkeypatch):
     assert client.get("/api/live").get_json()["me"]["can_report"] is True
     d = connect(path); d.execute("DELETE FROM on_duty WHERE member_id = ?", (ids["1004"],)); d.commit(); d.close()
     assert client.post("/api/run/count", json={"unit": "SU448", "count": 4}, headers={"X-CSRF": t}).status_code == 403
+
+
+def test_live_reports_version_for_reload(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    from watchdesk import __version__
+    assert client.get("/api/live").get_json()["version"] == __version__
+    assert f'const BUILD = "{__version__}"' in client.get("/live").get_data(as_text=True)

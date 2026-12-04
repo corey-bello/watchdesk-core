@@ -344,7 +344,7 @@ function render(){
     const el = document.getElementById('map-'+c.id);
     if(!el || typeof L === 'undefined') return;
     const m = L.map(el, {zoomControl:false, attributionControl:true}).setView([c.lat, c.lon], 14);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:18, attribution:'© OpenStreetMap'}).addTo(m);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:18, attribution:'© OpenStreetMap', referrerPolicy:'strict-origin-when-cross-origin'}).addTo(m);
     L.circleMarker([c.lat, c.lon], {radius:10, color:'#000', weight:2, fillColor:'#f85149', fillOpacity:1}).addTo(m);
     const s = data.station;
     if(s.lat && s.lon){ L.circleMarker([s.lat, s.lon], {radius:7, color:'#d4a017', weight:2, fillColor:'#0b2545', fillOpacity:1}).addTo(m);
@@ -354,9 +354,12 @@ function render(){
 }
 
 let lastKey = '';
+const BUILD = {{ build|tojson }};
 async function load(){
   try {
     data = await api('/api/live'); offset = Date.now() - data.now*1000;
+    // Server was updated since this page loaded: reload so the screen runs the new code.
+    if (data.version && data.version !== BUILD) { location.reload(); return; }
     // Only redraw when something changed (keeps the map from flickering); timers tick on their own.
     const key = JSON.stringify(data, (k, v) => (k === 'now' || k === 'elapsed') ? undefined : v);
     if (key !== lastKey) { lastKey = key; render(); }
