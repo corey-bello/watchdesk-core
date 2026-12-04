@@ -332,3 +332,25 @@ def test_alert_cad_and_time_from_email_text(client, monkeypatch):
     from watchdesk.calls import our_units_in
     codes = ["E441", "S442", "SU448", "ATV44"]
     assert our_units_in("STA44A A855, Engine 441 / SU448", codes) == ["E441", "SU448"]
+
+
+def test_radio_status(client, monkeypatch):
+    sent = []
+    tok, call = _setup_calls(client, monkeypatch)
+    import watchdesk.notify as n
+    monkeypatch.setattr(n, "_post", lambda bot, text: sent.append(text) or 202)
+    client.post("/manage/integrations", data={"csrf": tok, "groupme_enabled": "1",
+        "groupme_staffing_bot": "S", "groupme_incident_bot": "I", "action": "save"})
+    call("TRBRD - TROUBLE BREATHING", "E441", ["K1", "K3", "K4", "K5"])
+    from watchdesk import radio
+    with client.application.app_context():
+        board = [{"unit": "E441", "status": "clear", "updated_at": "t0"}]
+        radio.apply(board)
+        board = [{"unit": "E441", "status": "enroute", "updated_at": "t1"}]
+        assert radio.apply(board) == [("E441", "clear", "enroute")]
+    import time; time.sleep(0.2)
+    assert any("E441 enroute · TRBRD" in t for t in sent)
+    st = client.get("/api/staffing").get_json()
+    e441 = next(s for s in st["strip"] if s["unit"] == "E441")
+    assert e441["state"] == "enroute"
+    assert "E441" not in st["band"]["text"]

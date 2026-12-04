@@ -59,12 +59,19 @@ def units(include_inactive=False):
             Seat(s["name"], s["kind"], bool(s["required"]), s["crew_roles"])
         )
     q = "SELECT * FROM units" + ("" if include_inactive else " WHERE active = 1") + " ORDER BY sort, code"
+    out = {r["unit"]: r["status"] for r in db.execute(
+        "SELECT unit, status FROM unit_status WHERE status IN ('alerted','enroute','on_scene')")}
     return [
         Unit(
             code=u["code"],
             seats=tuple(seats.get(u["code"], ())),
             primary=bool(u["primary_for_status"]),
-            in_service=u["duty_status"] == "on_duty",
+            in_service=u["duty_status"] == "on_duty" and u["code"] not in out,
+            out=out.get(u["code"], ""),
         )
         for u in db.execute(q)
     ]
+
+
+def unit_status_map():
+    return {r["unit"]: r["status"] for r in get_db().execute("SELECT unit, status FROM unit_status")}

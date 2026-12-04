@@ -53,6 +53,14 @@
       <div class="small" style="padding-top:8px">{% if mir.last_error %}<span style="color:var(--red)">{{ mir.last_error }}</span>{% elif mir.last_ok %}<span class="s-staffed">OK</span> · last {{ mir.last_ok }}{% else %}<span class="muted">Not run yet</span>{% endif %}</div></div>
   </div>
 
+  <h2>Unit status from the radio module (shadow mode)</h2>
+  <p class="muted small" style="margin-top:0">Reads alerted / enroute / on scene / clear from monitor_config.py on the PC every 5 seconds. Enroute and on scene post to the incident group; units out on a call stop counting for staffing.</p>
+  <div class="row" style="margin-bottom:14px">
+    <label class="check"><input type="checkbox" name="radio_enabled" value="1" {{ 'checked' if mir.radio_enabled == '1' }}> Read unit status</label>
+    {% if mir.radio_error %}<span class="small" style="color:var(--red)">{{ mir.radio_error }}</span>{% elif mir.radio_enabled == '1' %}<span class="small s-staffed">OK</span>{% endif %}
+  </div>
+  <div class="field"><label>Status board URL</label><input name="radio_url" class="mono small" value="{{ mir.radio_url }}"></div>
+
   <div class="row">
     <button class="primary" type="submit" name="action" value="save">Save</button>
     <button type="submit" name="action" value="mirror_now">Save and sync now</button>

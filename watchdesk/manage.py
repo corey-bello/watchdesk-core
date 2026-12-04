@@ -621,6 +621,8 @@ def integrations():
         set_setting("mirror_url", f.get("mirror_url", "").strip())
         set_setting("mirror_interval", str(max(5, int(f.get("mirror_interval") or 15))))
         set_setting("mirror_user", f.get("mirror_user", "").strip())
+        set_setting("radio_enabled", "1" if f.get("radio_enabled") else "0")
+        set_setting("radio_url", f.get("radio_url", "").strip())
         if f.get("mirror_password"):  # blank = keep the saved one
             set_setting("mirror_password", f["mirror_password"])
         audit(actor(), "integrations_saved", "GroupMe, mirror")
@@ -659,6 +661,9 @@ def _integrations_ctx():
             ("interval", "15"), ("last_ok", ""), ("last_error", ""), ("user", ""))}
     mir["has_password"] = bool(get_setting("mirror_password", ""))
     mir["push_last"] = get_setting("push_last", "")
+    mir["radio_enabled"] = get_setting("radio_enabled", "0")
+    mir["radio_url"] = get_setting("radio_url", "http://192.168.1.111:5050/api/unit_status")
+    mir["radio_error"] = get_setting("radio_last_error", "")
     tokens = get_db().execute("SELECT * FROM api_tokens WHERE revoked = 0 ORDER BY id").fetchall()
     return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None}
 

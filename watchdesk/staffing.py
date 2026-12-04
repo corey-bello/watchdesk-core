@@ -40,6 +40,7 @@ class Unit:
     seats: tuple
     primary: bool = False
     in_service: bool = True  # on duty and in station (not off duty, OOS or out on a call)
+    out: str = ""            # alerted | enroute | on_scene when out on a call
 
 
 def seat_ok(person, seat, unit_code):
@@ -124,6 +125,9 @@ STATE_LABELS = {
     "needs_crew": "Needs crew",
     "needs_driver_and_crew": "Needs driver + crew",
     "off_duty": "Off duty",
+    "alerted": "Alerted",
+    "enroute": "Enroute",
+    "on_scene": "On scene",
 }
 
 
@@ -138,7 +142,7 @@ def station_status(units, people):
     people = list(people)
     strip = []
     for u in units:
-        state = unit_state(u, people) if u.in_service else "off_duty"
+        state = u.out or (unit_state(u, people) if u.in_service else "off_duty")
         strip.append({"unit": u.code, "state": state, "label": STATE_LABELS[state],
                       "primary": u.primary})
 

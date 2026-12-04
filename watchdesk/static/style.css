@@ -80,6 +80,8 @@ table.quals td.c { padding: 6px; }
 .strip b { font-family: var(--mono); font-size: 18px; display: block; }
 .s-staffed { color: var(--green); } .s-needs_driver, .s-needs_crew, .s-needs_driver_and_crew { color: var(--yellow); }
 .s-off_duty { color: var(--faint); }
+.s-alerted { color: var(--pink); font-weight: 800; } .s-enroute { color: var(--violet); font-weight: 800; }
+.s-on_scene { color: var(--cyan); font-weight: 800; }
 .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
 .people label { display: flex; gap: 10px; align-items: center; background: var(--surface); padding: 8px 10px;
   border-radius: 6px; color: #fff; font-weight: 500; font-size: 14px; margin: 0; cursor: pointer; }
