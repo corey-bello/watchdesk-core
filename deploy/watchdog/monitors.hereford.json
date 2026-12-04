@@ -5,7 +5,7 @@
     {"name": "Watch Desk",              "type": "keyword", "url": "http://192.168.1.132:8044/api/health", "keyword": "\"ok\":true"},
     {"name": "Watch Desk (public)",     "type": "keyword", "url": "https://desk.watchroom44.com/api/health", "keyword": "\"ok\":true"},
     {"name": "Node-RED",                "type": "port",    "hostname": "192.168.1.130", "port": 1880},
-    {"name": "watchroom44.com (Node-RED tunnel)", "type": "http", "url": "https://watchroom44.com", "accepted_statuscodes": ["200-399"], "maxredirects": 0},
+    {"name": "watchroom44.com (Node-RED tunnel)", "type": "http", "url": "https://watchroom44.com", "accepted_statuscodes": ["200-299", "300-399"], "maxredirects": 0},
     {"name": "Radio monitor PC (.111)", "type": "http",    "url": "http://192.168.1.111:5050/api/unit_status"},
     {"name": "Home Assistant",          "type": "http",    "url": "http://192.168.1.204:8123"},
     {"name": "Frigate VM",              "type": "ping",    "hostname": "192.168.1.129"},
