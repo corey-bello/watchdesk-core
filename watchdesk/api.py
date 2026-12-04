@@ -114,5 +114,11 @@ def in_cleartimes():
     text = data.get("body") if isinstance(data, dict) else None
     if not isinstance(text, str):
         abort(400, "Send {\"body\": \"...\"}")
+    if text.lstrip().upper().startswith("BOX:"):
+        # A CAD dispatch page lands in the same Gmail label as the clears.
+        from . import calls
+        cid, created, posted = calls.handle(calls.from_cad_email(text))
+        return jsonify(ok=True, call_id=cid, new=created,
+                       result=("dispatch: " + (posted or "not ours")) if created else "dispatch already in")
     cid, result = clears.handle(text)
     return jsonify(ok=True, clear_id=cid, result=result)

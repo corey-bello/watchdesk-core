@@ -368,3 +368,24 @@ def test_cancelled_enroute(client, monkeypatch):
     r = client.post("/api/in/cleartimes", json={"body": body}, headers=H).get_json()
     assert "E441 cancelled enroute" in r["result"]
     assert "cxl enroute" in client.get("/calls").get_data(as_text=True)
+
+
+def test_cad_email_dispatch_then_active911(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    client.post("/api/in/roster", json={"roster": [{"id": "K1"}, {"id": "K3"}]}, headers=H)
+    email = ("BOX: 044-07 CALL: LIFTAST1 - LIFT ASSIST ADDR:6 PATCHWORK CT UNIT: E441 STA44A "
+             "INFO: CLRS SON NEEDS LIFT ASSIST DATE: 08-12-26 TIME: 23:50:24 GPS: 39.6 , -76.6 ID: F0812-262000111")
+    r = client.post("/api/in/cleartimes", json={"body": email}, headers=H).get_json()
+    assert r["new"] is True and "dispatch:" in r["result"]
+    # Active911 later sends the same call: matched by CAD, not posted again.
+    a911 = {"alert": {"id": 777, "normalized_message": {"description": "LIFTAST1 - LIFT ASSIST",
+            "units": "E441 STA44A", "details": email}}}
+    r2 = client.post("/api/in/active911", json=a911, headers=H).get_json()
+    assert r2["new"] is False and r2["call_id"] == r["call_id"]
+    page = client.get("/calls").get_data(as_text=True)
+    assert "LIFTAST1" in page and "6 PATCHWORK CT" in page and page.count("<b>LIFTAST1</b>") == 1
+    # Other companies' units like GE441 don't count as ours
+    from watchdesk.calls import our_units_in
+    assert our_units_in("GM535 E17 GE441 GE494 M60", ["E441", "S442"]) == []

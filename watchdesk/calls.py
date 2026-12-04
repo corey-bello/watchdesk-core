@@ -125,6 +125,15 @@ def handle(body):
         row = db.execute("SELECT id, check_text FROM calls WHERE a911_id = ?", (a["a911_id"],)).fetchone()
         if row:
             return row["id"], False, row["check_text"]  # Active911 resends; only act once
+    if a["cad"]:
+        # Same call already in from the other source (CAD email vs Active911): only act once.
+        row = db.execute("SELECT id, check_text, a911_id FROM calls WHERE cad = ? "
+                         "AND received_at > datetime('now', '-1 day')", (a["cad"],)).fetchone()
+        if row:
+            if a["a911_id"] and not row["a911_id"]:
+                db.execute("UPDATE calls SET a911_id = ? WHERE id = ?", (a["a911_id"], row["id"]))
+                db.commit()
+            return row["id"], False, row["check_text"]
 
     units = repo.units()
     alerted = our_units_in(a["units_raw"], [u.code for u in units])
@@ -154,3 +163,22 @@ def handle(body):
         notify.send("dispatch", text)
     db.commit()
     return cid, True, text
+
+
+def from_cad_email(text):
+    """Turn a CAD page email ("BOX: ... CALL: ... UNIT: ... ID: F1201-263350132")
+    into the same shape as an Active911 body, so both sources share one path."""
+    def grab(label):
+        m = re.search(rf"(?:^|\s){label}:\s*(.*?)(?=\s+[A-Z]{{2,5}}:|$)", text, re.S)
+        return m.group(1).strip() if m else ""
+    gps = re.search(r"GPS:\s*([-\d.]+)\s*,\s*([-\d.]+)", text)
+    addr = re.sub(r"^Addr:", "", grab("ADDR")).strip()
+    return {"source": "cad_email", "alert": {"normalized_message": {
+        "description": grab("CALL"),
+        "map_code": grab("BOX") or None,
+        "address": addr,
+        "units": grab("UNIT"),
+        "lat": gps.group(1) if gps else None,
+        "lon": gps.group(2) if gps else None,
+        "details": text,
+    }}}
