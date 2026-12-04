@@ -447,13 +447,19 @@ function standbyResult(){
   } else {
     document.getElementById('moveTitle').textContent = step + 'Standby is short';
     body = `<div style="font-size:18px;color:var(--yellow)">The ${n} in station can't staff another unit.</div>`
-      + (data.can_edit ? `<small style="color:var(--muted)">Covered anyway (people on the way in, mutual aid)? Confirm it. Otherwise leave it pending.</small>
-          <button class="btn" style="background:var(--green);color:#000" onclick="confirmStandby()">Covered anyway · confirm standby</button>
-          <button class="btn" onclick="closeMove()">Leave pending</button>`
+      + (data.can_edit ? `<button class="btn" onclick="closeMove()">OK, leave pending</button>
+          <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--divider)">
+          <small style="color:var(--muted)">Officer override, only if you know standby is covered (people on the way in, mutual aid):</small>
+          <button class="btn sm" id="sbOverride" style="margin-top:8px;background:transparent;border:1px solid var(--yellow);color:var(--yellow)" onclick="overrideStandby(this)">Override · mark standby covered</button></div>`
         : `<small style="color:var(--muted)">An officer can confirm standby if more help is coming.</small>`);
   }
   document.getElementById('moveBtns').innerHTML = body + (sb.status === 'pending' && data.can_edit ? '' : `<button class="btn" onclick="closeMove()">Done</button>`);
   if(!d.open) d.showModal();
+}
+function overrideStandby(b){
+  // Two taps: the first only arms it.
+  if(!b.dataset.armed){ b.dataset.armed = '1'; b.textContent = 'Tap again to confirm override'; b.style.background = 'var(--yellow)'; b.style.color = '#000'; return; }
+  confirmStandby();
 }
 async function confirmStandby(){ closeMove(); await api('/api/standby/confirm', {}); load(); }
 async function dismissCall(id){ await api('/api/calls/'+id+'/dismiss', {}); load(); }
