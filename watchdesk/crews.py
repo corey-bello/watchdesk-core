@@ -111,6 +111,12 @@ def recompute(announce=True):
             db.execute("DELETE FROM assignments WHERE member_id = ?", (r["member_id"],))
     confirmed = {r["member_id"]: r for r in db.execute("SELECT * FROM assignments WHERE state = 'confirmed'")}
     pool = [p for pid, p in people.items() if pid not in confirmed]
+    # Someone who already came back from this call on another unit isn't assumed onto a unit
+    # still showing out on the same call (E441 clears, S442 hasn't sent its clear yet).
+    back = {}
+    for r in db.execute("SELECT call_id, unit, member_id FROM call_riders").fetchall():
+        if r["unit"] not in out_codes:
+            back.setdefault(r["call_id"], set()).add(r["member_id"])
     for code, status, call, _ in out:
         if code not in units:
             continue
@@ -123,16 +129,33 @@ def recompute(announce=True):
             plan = {u.code: (u, size) for u, size, _why in categories.plan(cat, [code], [unit])}
             if code in plan and plan[code][1]:
                 unit = plan[code][0]
-        crew = assign([unit], pool)
-        picked = crew[code] if crew else _greedy(unit, pool)
+        avail = [p for p in pool if not (call is not None and p.id in back.get(call["id"], ()))]
+        crew = assign([unit], avail)
+        picked = crew[code] if crew else _greedy(unit, avail)
         for seat, p in picked:
             db.execute("INSERT OR REPLACE INTO assignments (member_id, unit_code, call_id, seat, state) "
                        "VALUES (?,?,?,?, 'assumed')", (p.id, code, call["id"] if call else None, seat))
             pool.remove(p)
+    _snapshot_riders(db, out)
     standby = pool + [people[pid] for pid, r in confirmed.items() if r["unit_code"] == "_station" and pid in people]
     _standby(db, out, units, standby, announce)
     db.commit()
     return out
+
+
+def _snapshot_riders(db, out):
+    """Keep who rode each unit on each call, for History. Frozen once the unit is back.
+    An officer's edit in History (source='history') is never overwritten."""
+    for code, _status, call, _ in out:
+        if call is None:
+            continue
+        if db.execute("SELECT 1 FROM call_riders WHERE call_id = ? AND unit = ? AND source = 'history'",
+                      (call["id"], code)).fetchone():
+            continue
+        db.execute("DELETE FROM call_riders WHERE call_id = ? AND unit = ? AND source = 'auto'", (call["id"], code))
+        for r in db.execute("SELECT * FROM assignments WHERE unit_code = ?", (code,)).fetchall():
+            db.execute("INSERT OR REPLACE INTO call_riders (call_id, unit, member_id, seat, state, source, set_by) "
+                       "VALUES (?,?,?,?,?, 'auto', ?)", (call["id"], code, r["member_id"], r["seat"], r["state"], r["set_by"]))
 
 
 def _standby(db, out, units, pool, announce):

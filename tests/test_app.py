@@ -526,3 +526,68 @@ def test_dismissed_id_reuse(client, monkeypatch):
     client.post("/calls/test", data={"csrf": tok, "action": "clear"})
     client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"]})
     assert len(client.get("/api/live").get_json()["calls"]) == 1
+
+
+def test_history_riders_overrides_csv(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    call("TRBRD - TROUBLE BREATHING", "E441", ["K1", "K3"])
+    from watchdesk.db import connect
+    import os
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    cid = d.execute("SELECT id FROM calls ORDER BY id DESC").fetchone()["id"]
+    riders = d.execute("SELECT * FROM call_riders WHERE call_id = ?", (cid,)).fetchall()
+    assert len(riders) == 2 and {r["unit"] for r in riders} == {"E441"}   # crew snapshot while out
+    d.close()
+    body = "CodeMessaging message: unit E441 d 17:00:00 e 17:01:00 a 17:08:00 t 00:00:00 h 00:00:00 c 17:30:00 title X"
+    client.post("/api/in/cleartimes", json={"body": body}, headers=H)
+    page = client.get("/history").get_data(as_text=True)
+    assert "E441 · Responded" in page and "Ryan Campion" in page and "100%" in page
+    # Riders stay after the unit is back
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    assert d.execute("SELECT COUNT(*) n FROM call_riders WHERE call_id = ?", (cid,)).fetchone()["n"] == 2
+    d.close()
+    # Officer correction
+    client.post(f"/history/{cid}", data={"csrf": tok, "unit": "E441", "action": "outcome",
+                                          "override": "no_response", "note": "wrong clear"})
+    p = client.get(f"/history/{cid}").get_data(as_text=True)
+    assert "No response" in p and "wrong clear" in p and "system said Responded" in p
+    assert "0%" in client.get("/history").get_data(as_text=True)
+    # Back to computed
+    client.post(f"/history/{cid}", data={"csrf": tok, "unit": "E441", "action": "outcome", "override": ""})
+    assert "E441 · Responded" in client.get("/history").get_data(as_text=True)
+    # Crew edits are kept, not overwritten by live crews
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    mid = d.execute("SELECT id FROM members WHERE losap = '1001'").fetchone()["id"]
+    d.close()
+    client.post(f"/history/{cid}", data={"csrf": tok, "unit": "E441", "action": "rider_remove", "member_id": mid})
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    left = d.execute("SELECT member_id, source FROM call_riders WHERE call_id = ?", (cid,)).fetchall()
+    d.close()
+    assert len(left) == 1 and left[0]["member_id"] != mid and left[0]["source"] == "history"
+    csv_text = client.get("/history.csv").get_data(as_text=True)
+    assert csv_text.startswith("date,time,cad") and "E441,Responded" in csv_text
+    # Unit with no clear can be set from History
+    call("TRBRD - TROUBLE BREATHING", "S442", ["K1", "K3"])
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    cid2 = d.execute("SELECT id FROM calls ORDER BY id DESC").fetchone()["id"]
+    d.close()
+    client.post(f"/history/{cid2}", data={"csrf": tok, "unit": "S442", "action": "outcome", "override": "cancelled"})
+    assert "S442 · Cancelled" in client.get("/history").get_data(as_text=True)
+
+
+def test_crew_not_moved_to_other_unit_on_same_call(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    call("TRBRD - TROUBLE BREATHING", "E441 S442", ["K1", "K3"])
+    body = "CodeMessaging message: unit E441 d 17:00:00 e 17:01:00 a 17:08:00 t 00:00:00 h 00:00:00 c 17:30:00 title X"
+    client.post("/api/in/cleartimes", json={"body": body}, headers=H)
+    from watchdesk.db import connect
+    import os
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    units = {r["unit"] for r in d.execute("SELECT unit FROM call_riders")}
+    on_s442 = d.execute("SELECT COUNT(*) n FROM assignments WHERE unit_code = 'S442'").fetchone()["n"]
+    d.close()
+    assert units == {"E441"} and on_s442 == 0

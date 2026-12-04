@@ -99,3 +99,28 @@ table.quals td:first-child, table.quals th:first-child { position: sticky; left:
   header.top .who { margin-left: auto; }
   .band { font-size: 20px; }
 }
+
+/* history */
+.filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 24px; }
+.filters input, .filters select { width: auto; }
+.oc { display: inline-block; font: 600 12px var(--mono); padding: 3px 7px; border-radius: 4px; margin: 2px 2px 2px 0;
+  background: var(--surface2); color: var(--text2); white-space: nowrap; }
+.oc-responded { background: #12321a; color: var(--green); }
+.oc-cancelled_enroute { background: #2e2a10; color: var(--yellow); }
+.oc-no_response { background: #3a1416; color: var(--red); }
+.oc-cancelled, .oc-open, .oc-cxl { color: var(--muted); }
+.assumed { font-style: italic; color: var(--muted); }
+.unitcard { margin-bottom: 16px; }
+.rider { display: inline-flex; gap: 4px; align-items: center; background: var(--surface2); padding: 3px 8px; border-radius: 4px; margin: 2px; }
+form.inline { display: inline; margin: 0; }
+.edits { gap: 20px; }
+table.hist td { vertical-align: top; }
+@media (max-width: 640px) {
+  .filters > div { flex: 1 1 40%; }
+  .filters input, .filters select { width: 100%; }
+  .edits form { width: 100%; }
+  table.hist thead { display: none; }
+  table.hist tr { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--divider); }
+  table.hist td { display: block; border: 0; padding: 0; }
+  table.hist td:nth-child(n+3) { grid-column: 1 / -1; }
+}

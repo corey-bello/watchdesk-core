@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block body %}
+{% macro oc(x) -%}
+<span class="oc oc-{{ x.outcome or 'open' }}{{ ' oc-cxl' if x.label.startswith('Cxl (') }}">{{ x.unit }} · {{ 'Cxl' if x.label.startswith('Cxl (') else x.label }}{% if x.override %} ✎{% endif %}</span>
+{%- endmacro %}
+<h1>History</h1>
+<p class="lede">Every call one of our units was alerted on, what each unit did, and who rode. Officers can correct an outcome or crew on the call page (✎ = corrected). Times are station local.</p>
+
+<form method="get" class="card filters">
+  <div><label>From</label><input type="date" name="from" value="{{ start }}"></div>
+  <div><label>To</label><input type="date" name="to" value="{{ end }}"></div>
+  <div><label>Unit</label><select name="unit"><option value="">All</option>{% for u in units %}<option {{ 'selected' if u.code == unit }}>{{ u.code }}</option>{% endfor %}</select></div>
+  <div><label>Outcome</label><select name="outcome"><option value="">All</option>{% for k, v in outcomes.items() %}<option value="{{ k }}" {{ 'selected' if k == outcome }}>{{ v }}</option>{% endfor %}<option value="open" {{ 'selected' if outcome == 'open' }}>Open (no clear yet)</option></select></div>
+  <label class="check"><input type="checkbox" name="tests" value="1" {{ 'checked' if tests }}> Test calls</label>
+  <button class="primary" type="submit">Show</button>
+  <a class="btn" href="{{ url_for('history.export', **args) }}">CSV</a>
+</form>
+
+{% if not rows %}<div class="note">No calls in this range.</div>{% else %}
+<h2>By unit</h2>
+<div class="tablewrap"><table>
+  <thead><tr><th>Unit</th><th>Alerted</th><th>Responded</th><th>Cxl enroute</th><th>Cancelled</th><th>No response</th><th>Open</th><th>Response rate</th></tr></thead>
+  <tbody>{% for u, s in per_unit.items() %}<tr>
+    <td class="mono"><b>{{ u }}</b></td><td>{{ s.alerted }}</td><td>{{ s.responded }}</td><td>{{ s.cancelled_enroute }}</td>
+    <td>{{ s.cancelled }}</td><td>{% if s.no_response %}<b style="color:var(--red)">{{ s.no_response }}</b>{% else %}0{% endif %}</td><td class="muted">{{ s.open }}</td>
+    <td><b>{{ '%d%%'|format(s.rate) if s.rate is not none else '—' }}</b></td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="muted small">Response rate = went (responded or cxl enroute) ÷ (went + no response). Cancelled before anyone went doesn't count either way.</p>
+
+<h2>Calls ({{ rows|length }})</h2>
+<div class="tablewrap"><table class="hist">
+  <thead><tr><th>When</th><th>Call</th><th>Address</th><th>Units</th><th>Crew</th></tr></thead>
+  <tbody>{% for r in rows %}{% set c = r.call %}<tr>
+    <td class="mono small" data-l=""><a href="{{ url_for('history.call', call_id=c.id) }}">{{ local(c.received_at) }}</a>{% if c.a911_id and c.a911_id.startswith('test-') %}<div class="muted">test</div>{% endif %}</td>
+    <td><a href="{{ url_for('history.call', call_id=c.id) }}"><b>{{ c.code }}</b></a><div class="muted small">{{ c.category or '' }}{{ ' · ' if c.category and c.box }}{{ c.box or '' }}</div></td>
+    <td class="h-addr">{{ c.address or '' }}<div class="muted small">{{ c.city or '' }}</div></td>
+    <td>{% for x in r.units %}{{ oc(x) }} {% endfor %}</td>
+    <td class="small">{% for x in r.units if x.riders %}<div><span class="mono">{{ x.unit }}</span>: {% for p in x.riders %}<span class="{{ 'assumed' if p.state != 'confirmed' }}">{{ p.name }}</span>{{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+
+{% if per_member %}
+<h2>Members (calls ridden)</h2>
+<p class="muted small">Counts units that went (responded or cxl enroute). Italic crew on a call = the system's pick, not yet confirmed by an officer.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Member</th><th>LOSAP</th><th>Calls</th><th>Confirmed</th></tr></thead>
+  <tbody>{% for m in per_member %}<tr><td>{{ m.name }}</td><td class="mono">{{ m.losap }}</td><td><b>{{ m.calls }}</b></td><td>{{ m.confirmed }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% endif %}
+{% endblock %}
