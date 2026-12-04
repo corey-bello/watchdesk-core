@@ -9,7 +9,7 @@ from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_templat
 from werkzeug.security import generate_password_hash
 
 from . import importer, mirror, notify, repo
-from .auth import ROLES, actor, login_required, password_problem
+from .auth import ROLES, actor, login_required, password_problem, temp_password
 from .db import audit, event, get_db, get_setting, set_setting
 from .staffing import STATE_LABELS, station_status
 
@@ -592,7 +592,7 @@ def users():
             elif db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
                 flash(f"{username} already exists.")
             else:
-                temp = secrets.token_urlsafe(9)
+                temp = temp_password()
                 db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) "
                            "VALUES (?,?,?,?,1)", (username, generate_password_hash(temp), role,
                                                   f.get("member_id") or None))
@@ -620,7 +620,7 @@ def users():
                 db.execute("UPDATE users SET active = ? WHERE id = ?", (int(action == "enable"), uid))
                 audit(actor(), "user_" + action + "d", target["username"])
             elif action == "reset":
-                pw = secrets.token_urlsafe(9)
+                pw = temp_password()
                 db.execute("UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE id = ?",
                            (generate_password_hash(pw), uid))
                 audit(actor(), "user_password_reset", target["username"])
@@ -632,6 +632,81 @@ def users():
                       "ORDER BY u.username").fetchall()
     members = db.execute("SELECT id, first, last FROM members WHERE active = 1 ORDER BY last, first").fetchall()
     return render_template("manage/users.html", rows=rows, members=members, roles=ROLES, temp=temp)
+
+
+def _no_login_members(db):
+    """Active members with no login yet: (ready, skipped). Username = LOSAP number."""
+    ranks = repo.ranks_by_id()
+    taken = {r["username"].lower() for r in db.execute("SELECT username FROM users")}
+    linked = {r["member_id"] for r in db.execute("SELECT member_id FROM users WHERE member_id IS NOT NULL")}
+    ready, skipped = [], []
+    for m in db.execute("SELECT * FROM members WHERE active = 1 ORDER BY last, first"):
+        if m["id"] in linked:
+            continue
+        losap = (m["losap"] or "").strip()
+        officer = bool(m["rank_id"] in ranks and ranks[m["rank_id"]]["is_officer"])
+        row = {"id": m["id"], "name": repo.display_name(m, ranks), "losap": losap,
+               "role": "officer" if officer else "member"}
+        if not losap:
+            skipped.append({**row, "why": "no LOSAP number"})
+        elif losap.lower() in taken:
+            skipped.append({**row, "why": f"username {losap} already used"})
+        else:
+            ready.append(row)
+    return ready, skipped
+
+
+@bp.route("/manage/users/bulk", methods=["GET", "POST"])
+@login_required("admin")
+def users_bulk():
+    """Create a login for each picked member (username = LOSAP number, temporary password),
+    then show printable slips. Passwords are shown only on that page, never stored readable."""
+    db = get_db()
+    ready, skipped = _no_login_members(db)
+    if request.method == "POST":
+        picked = {int(x) for x in request.form.getlist("member_id")}
+        made = []
+        for m in ready:
+            if m["id"] not in picked:
+                continue
+            pw = temp_password()
+            db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) VALUES (?,?,?,?,1)",
+                       (m["losap"], generate_password_hash(pw), m["role"], m["id"]))
+            made.append({**m, "password": pw})
+        audit(actor(), "users_bulk_created", f"{len(made)} logins")
+        db.commit()
+        url = get_setting("public_url", "") or request.host_url.rstrip("/")
+        return render_template("manage/user_slips.html", made=made, url=url, qr=_qr_svg(url + "/login"))
+    return render_template("manage/users_bulk.html", ready=ready, skipped=skipped)
+
+
+@bp.route("/manage/users/<int:uid>/slip", methods=["POST"])
+@login_required("admin")
+def user_slip(uid):
+    """Reset one person's password and print their slip."""
+    db = get_db()
+    u = db.execute("SELECT u.*, m.first, m.last, m.rank_id FROM users u LEFT JOIN members m ON m.id = u.member_id "
+                   "WHERE u.id = ?", (uid,)).fetchone()
+    if not u or u["id"] == g.user["id"]:
+        abort(400)
+    pw = temp_password()
+    db.execute("UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE id = ?", (generate_password_hash(pw), uid))
+    audit(actor(), "user_password_reset", u["username"])
+    db.commit()
+    name = repo.display_name(u, repo.ranks_by_id()) if u["first"] else u["username"]
+    url = get_setting("public_url", "") or request.host_url.rstrip("/")
+    return render_template("manage/user_slips.html", url=url, qr=_qr_svg(url + "/login"),
+                           made=[{"name": name, "losap": u["username"], "role": u["role"], "password": pw}])
+
+
+def _qr_svg(text):
+    import io
+    import qrcode
+    import qrcode.image.svg
+    buf = io.BytesIO()
+    qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=1).save(buf)
+    svg = buf.getvalue().decode()
+    return svg[svg.find("<svg"):].replace("<svg ", '<svg style="width:100%;height:100%" ', 1)
 
 
 # ---------------------------------------------------------------- import
@@ -767,13 +842,7 @@ def _integrations_ctx():
     url = get_setting("public_url", "")
     qr = ""
     if url:
-        import io
-        import qrcode
-        import qrcode.image.svg
-        buf = io.BytesIO()
-        qrcode.make(url + "/me/notifications", image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=1).save(buf)
-        qr = buf.getvalue().decode()
-        qr = qr[qr.find("<svg"):].replace("<svg ", '<svg style="width:100%;height:100%" ', 1)
+        qr = _qr_svg(url + "/me/notifications")
     d = get_db().execute("SELECT COUNT(*) n, COUNT(DISTINCT user_id) u FROM devices").fetchone()
     phone = {"public_url": url, "qr": qr, "devices": d["n"], "users": d["u"]}
     return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None, "phone": phone}

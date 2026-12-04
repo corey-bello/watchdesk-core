@@ -14,7 +14,7 @@ from flask import Flask, g, redirect, request, session, url_for
 
 from . import db
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 
 def _secret_key(data_dir):
@@ -89,6 +89,10 @@ def create_app(test_config=None):
             return redirect(url_for("auth.setup"))
         if request.method == "POST" and not request.path.startswith("/api/"):
             auth.check_csrf()
+        u = g.get("user")
+        if u and u["must_change_pw"] and request.endpoint not in ("auth.change_password", "auth.logout") \
+                and not request.path.startswith("/api/"):
+            return redirect(url_for("auth.change_password"))
         return None
 
     @app.after_request

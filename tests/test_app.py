@@ -673,3 +673,38 @@ def test_radio_health(client, monkeypatch):
     H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
     assert client.post("/api/in/radio_heartbeat", json={}, headers=H).get_json()["ok"]
     assert client.post("/api/in/radio_heartbeat", json={}).status_code == 401
+
+
+def test_bulk_logins(client, monkeypatch):
+    tok = setup_admin(client)
+    from io import BytesIO
+    client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv"), "driver_units": ["E441"]}, content_type="multipart/form-data")
+    page = client.get("/manage/users/bulk").get_data(as_text=True)
+    ids = re.findall(r'name="member_id" value="(\d+)"', page)
+    assert ids and "1001" in page
+    keep = ids[1:]                       # leave the first one out
+    slips = client.post("/manage/users/bulk", data={"csrf": tok, "member_id": keep}).get_data(as_text=True)
+    pws = re.findall(r"Temp password: <b>([a-z0-9-]+)</b>", slips)
+    users = re.findall(r"User: <b>(\w+)</b>", slips)
+    assert len(pws) == len(keep) and "<svg" in slips
+    assert all(len(p) == 14 and not set(p) & set("lio01") for p in pws)
+    # second run only offers the one left out
+    assert len(re.findall(r'name="member_id" value="(\d+)"', client.get("/manage/users/bulk").get_data(as_text=True))) == 1
+    # a member logs in with LOSAP + temp, must change, then lands on notifications
+    client.post("/logout", data={"csrf": tok})
+    t = csrf(client, "/login")
+    client.post("/login", data={"csrf": t, "username": users[0], "password": pws[0]})
+    r = client.get("/live")
+    assert r.status_code == 302 and "/password" in r.headers["Location"]
+    t = csrf(client, "/account/password")
+    r = client.post("/account/password", data={"csrf": t, "current": pws[0], "password": "my own pass 1", "password2": "my own pass 1"})
+    assert "/me/notifications" in r.headers["Location"]
+    assert client.get("/manage/users").status_code == 403    # member, not admin
+    # deactivating the member blocks the login
+    from watchdesk.db import connect
+    import os
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    d.execute("UPDATE members SET active = 0 WHERE losap = ?", (users[0],)); d.commit(); d.close()
+    assert client.get("/live").status_code == 302

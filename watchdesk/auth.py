@@ -34,7 +34,8 @@ def load_user():
     uid = session.get("uid")
     if uid:
         row = get_db().execute(
-            "SELECT * FROM users WHERE id = ? AND active = 1", (uid,)
+            "SELECT u.* FROM users u LEFT JOIN members m ON m.id = u.member_id "
+            "WHERE u.id = ? AND u.active = 1 AND (u.member_id IS NULL OR m.active = 1)", (uid,)
         ).fetchone()
         if row is None:
             session.clear()
@@ -67,6 +68,14 @@ def check_csrf():
     sent = request.form.get("csrf") or request.headers.get("X-CSRF")
     if not sent or not secrets.compare_digest(sent, session.get("csrf", "")):
         abort(400, "Form expired. Go back, reload the page and try again.")
+
+
+TEMP_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"   # no l/1/i/o/0: easy to read off a slip and type on a phone
+
+
+def temp_password():
+    """e.g. 'k7mq-x3vd-9rbt' (12 random characters, ~60 bits)."""
+    return "-".join("".join(secrets.choice(TEMP_CHARS) for _ in range(4)) for _ in range(3))
 
 
 def password_problem(pw, pw2):
@@ -130,7 +139,8 @@ def login():
         else:
             db = get_db()
             row = db.execute(
-                "SELECT * FROM users WHERE username = ? AND active = 1",
+                "SELECT u.* FROM users u LEFT JOIN members m ON m.id = u.member_id "
+                "WHERE u.username = ? AND u.active = 1 AND (u.member_id IS NULL OR m.active = 1)",
                 (request.form.get("username", "").strip(),),
             ).fetchone()
             if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
@@ -172,8 +182,12 @@ def change_password():
                 "UPDATE users SET password_hash = ?, must_change_pw = 0 WHERE id = ?",
                 (generate_password_hash(f["password"]), g.user["id"]),
             )
+            first_time = bool(g.user["must_change_pw"])
             audit(actor(), "password_changed")
             db.commit()
+            if first_time:
+                flash("Password set. Next: get notifications on this phone.")
+                return redirect(url_for("phone.my_notifications"))
             flash("Password changed.")
             return redirect(url_for("index"))
     return render_template("password.html", error=error)

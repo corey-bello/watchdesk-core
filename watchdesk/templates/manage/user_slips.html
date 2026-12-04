@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login slips · {{ station.short_name or station.name if station else 'Watch Desk' }}</title>
+<style>
+  body { font: 14px/1.35 -apple-system, "Segoe UI", Inter, Arial, sans-serif; color: #000; background: #fff; margin: 0; padding: 20px; }
+  .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; padding: 12px 14px; background: #fff8d6; border: 1px solid #e0c45c; border-radius: 6px; }
+  .bar button { font: 600 14px inherit; padding: 8px 14px; cursor: pointer; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0; }
+  .slip { border: 1px dashed #888; padding: 14px 16px; display: flex; gap: 14px; break-inside: avoid; page-break-inside: avoid; }
+  .slip .qr { width: 96px; height: 96px; flex: none; }
+  .slip h3 { margin: 0 0 2px; font-size: 16px; }
+  .slip .st { font-size: 11px; color: #555; text-transform: uppercase; letter-spacing: .06em; }
+  .cred { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 15px; margin: 6px 0; }
+  .cred b { font-size: 17px; letter-spacing: .03em; white-space: nowrap; }
+  ol { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+  @media print { body { padding: 0; } .bar { display: none; } .grid { grid-template-columns: 1fr 1fr; } }
+</style></head>
+<body>
+<div class="bar"><b>{{ made|length }} login{{ '' if made|length == 1 else 's' }} ready.</b>
+  <span>Print or save as PDF now. These passwords aren't shown again (you can reset anyone later on Users).</span>
+  <button onclick="print()">Print</button></div>
+<div class="grid">
+{% for m in made %}
+  <div class="slip">
+    <div class="qr">{{ qr|safe }}</div>
+    <div>
+      <div class="st">{{ station.name if station else 'Watch Desk' }} · Watch Desk</div>
+      <h3>{{ m.name }}</h3>
+      <div class="cred">User: <b>{{ m.losap }}</b><br>Temp password: <b>{{ m.password }}</b></div>
+      <ol>
+        <li>Scan the code or go to <b>{{ url.replace('https://', '') }}</b></li>
+        <li>Log in, then set your own password</li>
+        <li>Add it to your home screen (iPhone: Share → Add to Home Screen)</li>
+        <li>Open it from the icon → Turn on notifications</li>
+      </ol>
+    </div>
+  </div>
+{% endfor %}
+</div>
+</body></html>

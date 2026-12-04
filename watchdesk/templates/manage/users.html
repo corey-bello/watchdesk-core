@@ -3,6 +3,7 @@
 {% block body %}
 <h1>Users</h1>
 <p class="lede">App logins. Viewer: see staffing · Member: clock self in/out · Officer: clock anyone, unit duty, crews, members and quals · Admin: everything.</p>
+<p><a class="btn primary" href="{{ url_for('manage.users_bulk') }}">Create logins for members</a> <span class="muted small">Username = LOSAP number, printable slips with a temporary password.</span></p>
 
 {% if temp %}
 <div class="card" style="margin-bottom:20px;border-left:4px solid var(--yellow)">
@@ -18,7 +19,7 @@
   <tbody>
   {% for u in rows %}
   <tr class="{{ 'dim' if not u.active }}">
-    <td><b>{{ u.username }}</b>{% if not u.active %} <span class="tag outline">DISABLED</span>{% endif %}{% if u.must_change_pw %} <span class="tag outline">TEMP PASSWORD</span>{% endif %}</td>
+    <td><b>{{ u.username }}</b>{% if u.first %}<div class="small muted">{{ u.first }} {{ u.last }}</div>{% endif %}{% if not u.active %} <span class="tag outline">DISABLED</span>{% endif %}{% if u.must_change_pw %} <span class="tag outline">TEMP PASSWORD</span>{% endif %}</td>
     <td>
       <form method="post" class="row" style="gap:6px">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="role">
@@ -30,7 +31,7 @@
     <td>
       <form method="post">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="member">
-        <select name="member_id" onchange="this.form.submit()" style="width:auto;max-width:240px">
+        <select name="member_id" onchange="this.form.submit()" style="width:auto;max-width:200px">
           <option value="">Not linked</option>
           {% for m in members %}<option value="{{ m.id }}" {{ 'selected' if m.id == u.member_id }}>{{ m.last }}, {{ m.first }}</option>{% endfor %}
         </select>
@@ -41,7 +42,7 @@
       {% if u.id != user.id %}
       <form method="post" class="row" style="gap:6px">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="uid" value="{{ u.id }}">
-        <button name="action" value="reset" type="submit">Reset password</button>
+        <button type="submit" formaction="{{ url_for('manage.user_slip', uid=u.id) }}" formtarget="_blank" title="New temporary password, opens a printable slip">Reset + slip</button>
         {% if u.active %}<button class="danger" name="action" value="disable" type="submit">Disable</button>
         {% else %}<button name="action" value="enable" type="submit">Enable</button>{% endif %}
         <button class="danger" name="action" value="delete" type="submit" onclick="return confirm('Delete login {{ u.username }}?')">Delete</button>
