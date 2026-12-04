@@ -306,9 +306,10 @@ function callView(c, compact){
   return `<div class="call"><div style="display:flex;flex-direction:column;min-width:0">
       ${compact ? `<div style="display:flex;justify-content:space-between;gap:8px"><span class="mono" style="color:var(--pink);font-weight:700">${esc(c.box||'')}</span><button class="btn" onclick="dismissCall(${c.id})">Dismiss</button></div>` : ''}
       <div class="title">${esc(title)}</div><div class="addr">${esc(c.address||'')}${c.city?', '+esc(c.city):''}</div>
-      <div class="timerrow"><div style="flex:1;min-width:0"><div class="timer" data-t0="${c.dispatched_epoch}">${mmss(c.elapsed)}</div>
-        <div style="margin-top:8px;font-size:17px"><span style="color:var(--muted)">since dispatch</span>${out.length ? '' : ` · <b>Response check at ${mmss(c.check_at)}</b>`}</div>
-        ${out.length ? '' : `<div class="bar ${over?'over':''}"><div style="width:${pct}%"></div></div>`}${units}${radioWarn()}</div>
+      <div class="timerrow"><div style="flex:1;min-width:0">${c.out_epoch ? `<div class="timer" style="color:var(--text2)">${mmss(c.out_epoch - c.dispatched_epoch)}</div>
+        <div style="margin-top:8px;font-size:17px"><span style="color:var(--muted)">dispatch to enroute</span></div>` : `<div class="timer" data-t0="${c.dispatched_epoch}">${mmss(c.elapsed)}</div>
+        <div style="margin-top:8px;font-size:17px"><span style="color:var(--muted)">since dispatch</span> · <b>Response check at ${mmss(c.check_at)}</b></div>`}
+        ${c.out_epoch ? '' : `<div class="bar ${over?'over':''}"><div style="width:${pct}%"></div></div>`}${units}${radioWarn()}</div>
         ${!compact && c.lat && c.lon ? `<div class="map" id="map-${c.id}"></div>` : ''}</div>
       <div style="margin-top:auto;padding:14px 0;font-size:18px;color:var(--text2);white-space:pre-line">${esc((c.check_text||'').split('\n')[0])}</div>
       ${c.lat && c.lon ? `<a class="btn" style="align-self:flex-start;margin-bottom:12px" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}">Open in Maps ›</a>` : ''}

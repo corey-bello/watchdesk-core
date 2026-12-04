@@ -570,7 +570,7 @@ def test_history_riders_overrides_csv(client, monkeypatch):
     body = "CodeMessaging message: unit E441 d 17:00:00 e 17:01:00 a 17:08:00 t 00:00:00 h 00:00:00 c 17:30:00 title X"
     client.post("/api/in/cleartimes", json={"body": body}, headers=H)
     page = client.get("/history").get_data(as_text=True)
-    assert "E441 · Responded" in page and "Ryan Campion" in page and "100%" in page and "full with 2" in page
+    assert "E441 · Responded" in page and "Ryan Campion" in page and "100%" in page and "full crew" in page
     # Riders stay after the unit is back
     d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
     assert d.execute("SELECT COUNT(*) n FROM call_riders WHERE call_id = ?", (cid,)).fetchone()["n"] == 2

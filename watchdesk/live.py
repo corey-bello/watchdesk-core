@@ -135,7 +135,15 @@ def build():
             ended = db.execute("SELECT 1 FROM unit_runs WHERE call_id = ? AND unit = ?", (cid, u)).fetchone()
             unit_rows.append({"unit": u, "status": clr["outcome"] if clr else ("responded" if ended else "alerted"),
                               "crew": [], "count": None, "needed": None, "words": ""})
+        # The clock stops when the first unit goes (time to enroute); it keeps running while we wait.
+        first = db.execute("SELECT MIN(started_at) AS t FROM unit_runs WHERE call_id = ?", (cid,)).fetchone()["t"]
+        out_epoch = None
+        if first:
+            from datetime import datetime, timezone
+            out_epoch = int(datetime.strptime(first[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp())
+            out_epoch = max(out_epoch, int(t0))
         calls_out.append({
+            "out_epoch": out_epoch,
             "id": cid, "code": call["code"], "description": call["description"], "box": call["box"],
             "address": call["address"], "city": call["city"], "lat": call["lat"], "lon": call["lon"],
             "dispatched_epoch": t0, "elapsed": max(0, int(now - t0)), "check_at": check_secs,

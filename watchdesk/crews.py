@@ -390,9 +390,10 @@ def add_rider(unit, member_id, source, by, announce=True):
     m = db.execute("SELECT first, last FROM members WHERE id = ?", (member_id,)).fetchone()
     audit(by, "rider_added", f"{unit}: {m['first']} {m['last']} ({source})")
     db.commit()
-    # Named riders can only raise the count (never silently lower one someone reported).
+    # Names are just names. With no count reported the unit is assumed full, so naming one person
+    # doesn't make it "short with 1". Names only raise a count someone already reported.
     n = len(riders(db, r["call_id"], unit))
-    if r["crew_count"] is None or n > r["crew_count"]:
+    if r["crew_count"] is not None and n > r["crew_count"]:
         set_count(unit, n, source, by, announce=announce)
     else:
         recompute()
