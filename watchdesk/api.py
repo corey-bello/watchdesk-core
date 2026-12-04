@@ -12,13 +12,22 @@ from .staffing import station_status
 bp = Blueprint("api", __name__, url_prefix="/api")
 
 
-def _token_ok():
+def hash_token(raw):
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _token_ok(scope=None):
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         return False
-    h = hashlib.sha256(auth[7:].encode()).hexdigest()
+    h = hash_token(auth[7:].strip())
     db = get_db()
-    row = db.execute("SELECT id FROM api_tokens WHERE token_hash = ? AND revoked = 0", (h,)).fetchone()
+    q = "SELECT id FROM api_tokens WHERE token_hash = ? AND revoked = 0"
+    args = [h]
+    if scope:
+        q += " AND scope = ?"
+        args.append(scope)
+    row = db.execute(q, args).fetchone()
     if row:
         db.execute("UPDATE api_tokens SET last_used = datetime('now') WHERE id = ?", (row["id"],))
         db.commit()
@@ -62,3 +71,21 @@ def on_duty():
     people = repo.people()
     return jsonify([{"id": p.id, "name": p.name, "ff": p.is_ff, "emt": p.is_emt,
                      "drives": sorted(p.quals)} for p in people])
+
+
+@bp.route("/in/roster", methods=["POST"])
+def in_roster():
+    """Shadow mode push: the old system sends its on-duty list here.
+    Body: {"roster": [{"id": "<fob>", "displayName": "...", "clockedIn": "..."}]}"""
+    if not _token_ok("input"):
+        abort(401)
+    from . import mirror
+    from .db import get_setting, set_setting
+    data = request.get_json(silent=True)
+    if not isinstance(data, (dict, list)):
+        abort(400, "Send JSON")
+    db = get_db()
+    changes = mirror.apply_remote(db, mirror.parse_roster(data))
+    set_setting("push_last", __import__("time").strftime("%Y-%m-%d %H:%M:%S"))
+    status = mirror.after_change(db, changes)
+    return jsonify(ok=True, changes=changes, band=status["band"])

@@ -148,3 +148,20 @@ def test_mirror_sync(client, monkeypatch):
     client.post("/manage/integrations", data={"csrf": tok, "mirror_url": "http://x/roster",
         "mirror_interval": "15", "action": "mirror_now"})
     assert client.get("/api/staffing").get_json()["band"]["color"] == "yellow"
+
+
+def test_push_roster_with_token(client):
+    tok = setup_admin(client)
+    from io import BytesIO
+    client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv"), "driver_units": ["E441", "S442"]},
+        content_type="multipart/form-data")
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new",
+                                                     "token_name": "Node-RED feed"}).get_data(as_text=True)
+    raw = re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)
+    body = {"roster": [{"id": "K1"}, {"id": "K3"}, {"id": "K4"}, {"id": "K5"}]}
+    assert client.post("/api/in/roster", json=body).status_code == 401
+    r = client.post("/api/in/roster", json=body, headers={"Authorization": "Bearer " + raw})
+    assert r.get_json()["band"]["text"] == "Staffed: E441 or S442"
+    assert client.post("/api/in/roster", json=body, headers={"Authorization": "Bearer wd_wrong"}).status_code == 401

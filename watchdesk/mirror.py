@@ -28,13 +28,22 @@ def fetch(url, timeout=8, user="", password=""):
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read().decode("utf-8"))
-    roster = data.get("roster", data if isinstance(data, list) else [])
-    return {str(e.get("id", "")).strip(): e for e in roster if e.get("id")}
+    return parse_roster(data)
 
 
 def sync(db, url):
-    """Make on_duty match the old system. Returns a summary dict."""
+    """Pull the old system's list and make on_duty match it."""
     remote = fetch(url, user=get_setting("mirror_user", ""), password=get_setting("mirror_password", ""))
+    return apply_remote(db, remote)
+
+
+def parse_roster(data):
+    roster = data.get("roster", data if isinstance(data, list) else [])
+    return {str(e.get("id", "")).strip(): e for e in roster if isinstance(e, dict) and e.get("id")}
+
+
+def apply_remote(db, remote):
+    """Make on_duty match the given {fob: entry} list. Returns a summary dict."""
     fob_owner = {r["key_code"]: r["member_id"] for r in db.execute("SELECT * FROM fobs")}
     names = {r["id"]: f"{r['first'][:1]}. {r['last']}" for r in db.execute("SELECT id, first, last FROM members")}
 
@@ -77,8 +86,23 @@ def band_message(status, changes):
     return f"{icons[b['color']]} {b['text']} · {status['in_station']} in station{who}"
 
 
+def after_change(db, changes):
+    """Recompute staffing; post to the staffing group if the band changed."""
+    status = station_status(repo.units(), repo.people())
+    key = status["band"]["color"] + "|" + status["band"]["text"]
+    last = get_setting("last_band", "")
+    if key != last:
+        set_setting("last_band", key)
+        if last:  # don't announce on the very first sync
+            notify.send("staffing_change", band_message(status, changes))
+    set_setting("mirror_last_ok", time.strftime("%Y-%m-%d %H:%M:%S"))
+    set_setting("mirror_last_error", "")
+    db.commit()
+    return status
+
+
 def run_once(app):
-    """One mirror pass inside an app context. Posts to the staffing group if the band changed."""
+    """One pull pass inside an app context."""
     with app.app_context():
         from .db import get_db
         db = get_db()
@@ -86,16 +110,7 @@ def run_once(app):
         if get_setting("mirror_enabled", "0") != "1" or not url:
             return None
         changes = sync(db, url)
-        status = station_status(repo.units(), repo.people())
-        key = status["band"]["color"] + "|" + status["band"]["text"]
-        last = get_setting("last_band", "")
-        if key != last:
-            set_setting("last_band", key)
-            if last:  # don't announce on the very first sync
-                notify.send("staffing_change", band_message(status, changes))
-        set_setting("mirror_last_ok", time.strftime("%Y-%m-%d %H:%M:%S"))
-        set_setting("mirror_last_error", "")
-        db.commit()
+        after_change(db, changes)
         return changes
 
 

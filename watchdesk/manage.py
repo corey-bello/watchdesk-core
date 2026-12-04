@@ -437,6 +437,21 @@ def integrations():
     db = get_db()
     if request.method == "POST":
         f = request.form
+        if f.get("action") in ("token_new", "token_revoke"):
+            from .api import hash_token
+            if f["action"] == "token_new":
+                name = f.get("token_name", "").strip() or "Input"
+                raw = "wd_" + secrets.token_urlsafe(32)
+                db.execute("INSERT INTO api_tokens (name, token_hash, scope, created_by) VALUES (?,?,?,?)",
+                           (name, hash_token(raw), "input", actor()))
+                audit(actor(), "token_created", name)
+                db.commit()
+                return render_template("manage/integrations.html", **{**_integrations_ctx(), "new_token": (name, raw)})
+            db.execute("UPDATE api_tokens SET revoked = 1 WHERE id = ?", (int(f.get("tid", 0)),))
+            audit(actor(), "token_revoked", f.get("tid", ""))
+            db.commit()
+            flash("Token revoked.")
+            return redirect(url_for("manage.integrations"))
         set_setting("groupme_enabled", "1" if f.get("groupme_enabled") else "0")
         for k in ("groupme_staffing_bot", "groupme_incident_bot", "groupme_prefix"):
             set_setting(k, f.get(k, "").strip())
@@ -473,11 +488,17 @@ def integrations():
             flash("Saved.")
         db.commit()
         return redirect(url_for("manage.integrations"))
+    return render_template("manage/integrations.html", **_integrations_ctx())
+
+
+def _integrations_ctx():
     mir = {k: get_setting("mirror_" + k, d) for k, d in
            (("enabled", "0"), ("url", "http://192.168.1.130:1880/api/ops/roster"),
             ("interval", "15"), ("last_ok", ""), ("last_error", ""), ("user", ""))}
     mir["has_password"] = bool(get_setting("mirror_password", ""))
-    return render_template("manage/integrations.html", gm=notify.groupme_config(), mir=mir)
+    mir["push_last"] = get_setting("push_last", "")
+    tokens = get_db().execute("SELECT * FROM api_tokens WHERE revoked = 0 ORDER BY id").fetchall()
+    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None}
 
 
 # ---------------------------------------------------------------- audit
