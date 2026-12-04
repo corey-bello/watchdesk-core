@@ -45,7 +45,7 @@ def parse_roster(data):
 def apply_remote(db, remote):
     """Make on_duty match the given {fob: entry} list. Returns a summary dict."""
     fob_owner = {r["key_code"]: r["member_id"] for r in db.execute("SELECT * FROM fobs")}
-    names = {r["id"]: f"{r['first'][:1]}. {r['last']}" for r in db.execute("SELECT id, first, last FROM members")}
+    names = {r["id"]: f"{r['first']} {r['last']}" for r in db.execute("SELECT id, first, last FROM members")}
 
     wanted, unknown = {}, []
     for fob, entry in remote.items():

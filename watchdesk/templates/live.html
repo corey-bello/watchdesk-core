@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ station.short_name or station.name if station else 'Watch Desk' }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<meta name="csrf" content="{{ csrf_token() }}">
+<style>
+:root{
+  --station:{{ station.color_primary if station else '#0b2545' }}; --accent:{{ station.color_accent if station else '#d4a017' }};
+  --ground:#000; --surface:#111316; --surface2:#1e2126; --divider:#454b54;
+  --text:#fff; --text2:#e8e8e8; --muted:#a8b0ba; --faint:#808892;
+  --green:#3fb950; --yellow:#f5c518; --red:#f85149; --blue:#388bfd;
+  --pink:#db61a2; --violet:#a371f7; --cyan:#39c5cf;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--ground);color:var(--text);font-family:Inter,system-ui,sans-serif}
+.mono{font-family:var(--mono)}
+#app{min-height:100%;display:flex;flex-direction:column}
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:14px 32px;background:var(--station);border-bottom:3px solid var(--accent);gap:16px}
+.hdr .brand{display:flex;align-items:center;gap:14px;min-width:0}
+.badge{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--station);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex:none}
+.hdr .name{font-size:20px;font-weight:800;color:var(--accent);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hdr .name span{color:#fff;font-weight:600}
+.hdr .clock{display:flex;align-items:baseline;gap:12px}
+.hdr .clock b{font-family:var(--mono);font-size:32px}
+.hdr .clock span{color:var(--muted);font-size:15px}
+.hdr a{color:var(--text2);font-size:13px;margin-left:16px}
+.band{padding:20px 32px;display:flex;align-items:center;justify-content:space-between;color:#000;gap:16px;flex-wrap:wrap}
+.band .word{font-size:20px;font-weight:800;letter-spacing:.08em;margin-right:22px}
+.band .text{font-size:46px;font-weight:800;line-height:1.05}
+.band .meta{font-size:20px;font-weight:600}
+.band.red{background:var(--red)} .band.yellow{background:var(--yellow)} .band.green{background:var(--green)} .band.blue{background:var(--blue)}
+.strip{display:flex;gap:34px;padding:18px 32px;border-bottom:2px solid var(--surface2);flex-wrap:wrap}
+.unit{all:unset;display:flex;flex-direction:column;gap:2px}
+button.unit{cursor:pointer}
+.unit .code{font-family:var(--mono);font-size:22px;font-weight:700;display:flex;align-items:center;gap:8px}
+.unit .st{font-size:14px;color:var(--muted)}
+.tag{font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 6px;border-radius:3px;font-family:Inter,sans-serif}
+.tag.on{background:#fff;color:#000} .tag.off{border:1px solid var(--divider);color:var(--muted)}
+.dim .code,.dim .st{color:var(--faint)}
+.w-alerted{color:var(--pink)!important;font-weight:800} .w-enroute{color:var(--violet)!important;font-weight:800} .w-on_scene{color:var(--cyan)!important;font-weight:800}
+.w-needs{color:var(--yellow)!important}
+.main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:36px;padding:24px 32px 0;min-height:0}
+.col-calls{order:2;border-left:2px solid var(--divider);padding-left:36px;display:flex;flex-direction:column;gap:12px}
+.col-people{order:1;display:flex;flex-direction:column;gap:12px}
+.label{font-size:15px;font-weight:600;color:var(--muted)}
+.people{display:grid;grid-template-columns:minmax(0,1fr) auto 52px;row-gap:9px;column-gap:16px;align-items:baseline;font-size:19px}
+.people .n{font-weight:600}
+.people .r{font-size:13px;color:var(--muted);letter-spacing:.04em}
+.people .t{font-family:var(--mono);font-size:15px;color:var(--muted);text-align:right}
+.people button{all:unset;cursor:pointer;font-weight:600}
+.assumed{font-style:italic;color:var(--muted)!important}
+.recent{display:grid;grid-template-columns:70px 84px minmax(0,1.1fr) minmax(0,1fr) 170px;row-gap:14px;column-gap:18px;align-items:end;font-size:18px}
+.recent .h{font-size:13px;color:var(--faint)}
+.recent .when{display:flex;flex-direction:column;line-height:1.15;font-family:var(--mono)}
+.recent .when small{font-size:13px;color:var(--muted)}
+.stats{margin-top:auto;padding:14px 0;display:flex;gap:32px;font-size:17px;color:var(--muted)}
+.stats b{color:#fff;font-size:22px}
+.foot{padding:12px 32px;background:var(--surface);font-size:15px;color:var(--muted);display:flex;gap:24px;flex-wrap:wrap;align-items:center}
+/* call mode */
+.callhdr{display:flex;align-items:center;justify-content:space-between;padding:16px 32px;background:var(--pink);color:#000;gap:16px;flex-wrap:wrap}
+.callhdr b{font-size:18px;font-weight:800;letter-spacing:.08em}
+.callgrid{flex:1;display:grid;gap:2px;background:var(--divider);min-height:0}
+.call{background:var(--ground);padding:24px 32px;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:40px;min-height:0}
+.call .title{font-size:44px;font-weight:800;line-height:1.05}
+.call .addr{font-size:26px;color:var(--text2);margin-top:6px}
+.timerrow{display:flex;gap:28px;align-items:flex-start;margin-top:18px}
+.timer{font-family:var(--mono);font-weight:700;font-size:128px;line-height:.85}
+.bar{margin-top:12px;height:10px;background:var(--surface2);border-radius:5px;overflow:hidden}
+.bar div{height:10px;background:var(--violet)}
+.bar.over div{background:var(--red)}
+.ustat{display:flex;align-items:baseline;gap:18px;margin-top:12px}
+.ustat .c{font-family:var(--mono);font-size:28px;font-weight:700;width:120px}
+.ustat .s{font-size:21px;font-weight:800;letter-spacing:.04em}
+.map{width:300px;height:300px;border-radius:8px;overflow:hidden;background:#15181c;flex:none}
+.who{display:flex;flex-direction:column;gap:8px}
+.who .u{font-size:15px;font-weight:600;margin-top:10px}
+.who button,.who .p{all:unset;font:600 18px Inter,sans-serif;color:#fff;background:var(--surface);border-radius:8px;padding:10px 14px;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:12px;box-sizing:border-box}
+.who button{cursor:pointer}
+.who small{font-size:13px;color:var(--muted);font-weight:500}
+.btn{all:unset;cursor:pointer;font:600 14px Inter,sans-serif;background:var(--surface2);color:#fff;border-radius:6px;padding:8px 14px}
+.btn.dark{background:rgba(0,0,0,.2);color:#000}
+.second{margin-top:auto;padding:16px 20px;border-radius:8px 8px 0 0;color:#000}
+.second b{font-size:13px;letter-spacing:.08em}
+.second div{font-size:24px;font-weight:800;margin-top:2px}
+.compact .call{grid-template-columns:minmax(0,1fr);gap:12px;padding:18px 24px}
+.compact .title{font-size:26px} .compact .addr{font-size:18px} .compact .timer{font-size:60px} .compact .map{display:none}
+.compact .ustat .c{font-size:20px;width:90px} .compact .ustat .s{font-size:16px}
+dialog{background:var(--surface);color:#fff;border:2px solid var(--divider);border-radius:10px;padding:20px;min-width:280px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog .btns{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+@media (max-width: 900px){
+  .hdr{padding:12px 16px} .hdr .clock b{font-size:22px} .hdr .clock span{display:none}
+  .band{padding:14px 16px} .band .text{font-size:26px} .band .word{display:none} .band .meta{font-size:14px}
+  .strip{padding:12px 16px;gap:16px 22px} .unit .code{font-size:17px} .unit .st{font-size:12px}
+  .main{grid-template-columns:1fr;padding:16px;gap:20px}
+  .col-calls{order:2;border-left:0;padding-left:0;border-top:2px solid var(--divider);padding-top:16px}
+  .recent{grid-template-columns:52px minmax(0,1fr) 92px;font-size:15px}
+  .recent .box,.recent .addr,.recent .h.box,.recent .h.addr{display:none}
+  .people{font-size:16px}
+  .stats{margin-top:12px} .main{flex:none}
+  .call{grid-template-columns:1fr;padding:16px;gap:16px}
+  .call .title{font-size:26px} .call .addr{font-size:17px} .timer{font-size:56px}
+  .timerrow{flex-direction:column} .map{width:100%;height:160px}
+  .callgrid{grid-template-columns:1fr!important}
+  .ustat .c{font-size:18px;width:80px} .ustat .s{font-size:15px}
+  .callhdr{padding:12px 16px}
+}
+</style>
+</head>
+<body>
+<div id="app"><div style="padding:40px;color:#a8b0ba">Loading…</div></div>
+<dialog id="move"><div id="moveTitle" style="font-weight:700"></div><div class="btns" id="moveBtns"></div>
+  <button class="btn" style="margin-top:12px" onclick="document.getElementById('move').close()">Cancel</button></dialog>
+<script>
+const KIOSK = {{ kiosk|tojson }};
+const CSRF = document.querySelector('meta[name=csrf]').content;
+const STATUS_WORD = {alerted:'ALERTED', enroute:'ENROUTE', on_scene:'ON SCENE', responded:'CLEAR', clear:'CLEAR',
+  cancelled:'CANCELLED', cancelled_enroute:'CXL ENROUTE', no_response:'NO RESPONSE', pending:'CLEAR'};
+const BAND_WORD = {red:'RED', yellow:'YELLOW', green:'GREEN', blue:'BLUE'};
+let data = null, maps = {}, offset = 0;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const mmss = s => `${pad(Math.floor(s/60))}:${pad(s%60)}`;
+function fmtTime(epoch, opts){ return new Date(epoch*1000).toLocaleString('en-US', Object.assign({timeZone:data.tz, hour12:false}, opts)); }
+function since(iso){ if(!iso) return ''; const t = Date.parse(iso.replace(' ','T')+'Z'); if(isNaN(t)) return '';
+  const m = Math.max(0, Math.round((Date.now()-offset-t)/60000)); return m < 60 ? m+'m' : Math.floor(m/60)+'h'; }
+
+async function api(path, body){
+  const r = await fetch(path + (KIOSK ? (path.includes('?')?'&':'?')+'k='+encodeURIComponent(KIOSK) : ''),
+    body ? {method:'POST', headers:{'Content-Type':'application/json','X-CSRF':CSRF}, body:JSON.stringify(body)} : {});
+  if(!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+function header(){
+  const st = data.station, now = Date.now()/1000 - offset/1000;
+  const badge = (st.short.match(/\d+/)||[''])[0] || st.name.slice(0,2);
+  return `<div class="hdr"><div class="brand"><div class="badge">${esc(badge)}</div>
+    <div class="name">${esc(st.name.toUpperCase())}${st.short ? ` <span>· ${esc(st.short)}</span>` : ''}</div></div>
+    <div class="clock"><b id="clock">${fmtTime(now,{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</b>
+    <span>${fmtTime(now,{weekday:'short',month:'short',day:'numeric'})}</span>
+    ${KIOSK ? '' : '<a href="/staffing">Manage</a>'}</div></div>`;
+}
+
+function band(){
+  const b = data.band;
+  return `<div class="band ${b.color}"><div><span class="word">${BAND_WORD[b.color]}</span><span class="text">${esc(b.text.split(' · ')[0])}</span></div>
+    <div class="meta">${data.in_station_count} in station · ${data.drivers} driver${data.drivers==1?'':'s'}${b.text.includes(' · ') ? ' · '+esc(b.text.split(' · ').slice(1).join(' · ')) : ''}</div></div>`;
+}
+
+function strip(){
+  return `<div class="strip">${data.strip.map(s => {
+    const out = ['alerted','enroute','on_scene'].includes(s.state);
+    const dim = s.state === 'off_duty' || s.state.startsWith('needs');
+    const cls = out ? 'w-'+s.state : (s.state.startsWith('needs') ? 'w-needs' : '');
+    const tag = s.duty_toggle ? `<span class="tag ${s.duty==='on_duty'?'on':'off'}">${s.duty==='on_duty'?'ON DUTY':s.duty==='oos'?'OOS':'OFF DUTY'}</span>` : '';
+    const inner = `<span class="code">${esc(s.unit)}${tag}</span><span class="st ${cls}">${esc(out ? STATUS_WORD[s.state] : s.label)}</span>`;
+    return s.duty_toggle && data.can_edit
+      ? `<button class="unit ${dim&&!out?'dim':''}" onclick="toggleDuty('${s.unit}','${s.duty}')">${inner}</button>`
+      : `<div class="unit ${dim&&!out?'dim':''}">${inner}</div>`;
+  }).join('')}</div>`;
+}
+
+function personRow(p){
+  const name = data.can_edit ? `<button onclick="movePerson(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}</button>` : `<span class="n">${esc(p.name)}</span>`;
+  return `${name}<span class="r">${esc(p.roles)}</span><span class="t">${since(p.since)}</span>`;
+}
+
+function normal(){
+  const sb = data.standby.status;
+  const head = sb === 'none' ? `In station · ${data.in_station.length}` :
+    `Standby · ${data.in_station.length} <span style="color:${sb==='confirmed'?'var(--green)':'var(--yellow)'}">· crew ${sb}</span>`;
+  const riding = Object.entries(data.riding).map(([u, crew]) => `<div style="margin-top:8px"><span class="mono" style="font-size:17px;font-weight:700">On ${esc(u)}</span>
+     <div class="people" style="padding-left:16px;margin-top:8px">${crew.map(personRow).join('')}</div></div>`).join('');
+  const rec = data.recent.map(c => `<span class="when"><small>${fmtTime(c.when,{month:'short',day:'numeric'})}</small>${fmtTime(c.when,{hour:'2-digit',minute:'2-digit'})}</span>
+      <span class="mono box">${esc(c.box||'')}</span><span style="font-weight:600">${esc(c.description.split(' - ').slice(1).join(' - ') || c.code)}</span>
+      <span class="addr" style="color:var(--text2)">${esc(c.address||'')}</span><span>${responded(c)}</span>`).join('');
+  return `<div class="main"><div class="col-calls"><div class="label">Recent calls</div>
+      <div class="recent"><span class="h">When</span><span class="h box">Box</span><span class="h">Call</span><span class="h addr">Address</span><span class="h">Responded</span>${rec}</div>
+      <div class="stats"><span><b>${data.today.calls}</b> calls today</span><span><b>${data.today.direct}</b> direct</span></div></div>
+    <div class="col-people">${riding}<div class="label" style="margin-top:6px">${head}</div>
+      <div class="people">${data.in_station.map(personRow).join('') || '<span class="r">Nobody</span>'}</div>
+      ${sb === 'pending' && data.can_edit ? '<div><button class="btn" onclick="confirmStandby()">Confirm standby crew</button></div>' : ''}</div></div>`;
+}
+
+function responded(c){
+  const rs = c.responded;
+  if(!rs.length) return '<span style="color:var(--faint)">—</span>';
+  const went = rs.filter(([u,o]) => o==='responded' || o==='cancelled_enroute');
+  if(went.length) return rs.map(([u,o]) => o==='responded' ? `<b class="mono">${u}</b>` : o==='cancelled_enroute' ? `<b class="mono">${u}</b> <small style="color:var(--muted)">cxl enroute</small>` : `<small style="color:var(--muted)">${u} cxl</small>`).join(' ');
+  if(rs.some(([u,o]) => o==='no_response')) return '<span style="color:var(--red);font-weight:600">No response</span>';
+  return '<span style="color:var(--muted)">Cancelled</span>';
+}
+
+function callView(c, compact){
+  const over = c.elapsed >= c.check_at;
+  const pct = Math.min(100, Math.round(c.elapsed / c.check_at * 100));
+  const units = c.units.map(u => `<div class="ustat"><span class="c">${esc(u.unit)}</span><span class="s w-${u.status}">${STATUS_WORD[u.status]||u.status.toUpperCase()}</span></div>`
+    + (compact && u.crew.length ? `<div style="font-size:15px;color:var(--text2);margin:2px 0 0 108px">${u.crew.map(p => `<span class="${p.state==='assumed'?'assumed':''}">${esc(p.name)}</span>`).join(', ')}</div>` : '')).join('');
+  const who = c.units.filter(u => u.crew.length).map(u => `<div class="u w-${u.status}">${esc(u.unit)} · ${(STATUS_WORD[u.status]||'').toLowerCase()}</div>
+      ${u.crew.map(p => `${data.can_edit ? `<button onclick="movePerson(${p.id}, ${esc(JSON.stringify(p.name))})">` : '<div class="p">'}
+        <span class="${p.state==='assumed'?'assumed':''}">${esc(p.name)}</span><small>${esc(p.seat)}${p.state==='assumed'?' · assumed':''}</small>${data.can_edit?'</button>':'</div>'}`).join('')}
+      ${data.can_edit && u.crew.some(p=>p.state==='assumed') ? `<button style="justify-content:center;background:var(--surface2)" onclick="confirmCrew('${u.unit}')">Confirm ${esc(u.unit)} crew</button>` : ''}`).join('');
+  const sb = data.standby.status;
+  const standby = `<div class="u" style="color:var(--muted)">Standby ${sb==='confirmed'?'<span style="color:var(--green)">· crew confirmed</span>':sb==='pending'?'<span style="color:var(--yellow)">· crew pending</span>':''}</div>
+      ${data.in_station.map(p => data.can_edit ? `<button onclick="movePerson(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}<small>${esc(p.roles)}</small></button>` : `<div class="p">${esc(p.name)}<small>${esc(p.roles)}</small></div>`).join('') || '<small style="color:var(--muted)">Nobody</small>'}
+      ${sb==='pending' && data.can_edit ? '<button style="justify-content:center;background:var(--surface2)" onclick="confirmStandby()">Confirm standby crew</button>' : ''}`;
+  const title = c.description.split(' - ').slice(1).join(' · ') || c.code;
+  return `<div class="call"><div style="display:flex;flex-direction:column;min-width:0">
+      ${compact ? `<div style="display:flex;justify-content:space-between;gap:8px"><span class="mono" style="color:var(--pink);font-weight:700">${esc(c.box||'')}</span><button class="btn" onclick="dismissCall(${c.id})">Dismiss</button></div>` : ''}
+      <div class="title">${esc(title)}</div><div class="addr">${esc(c.address||'')}${c.city?', '+esc(c.city):''}</div>
+      <div class="timerrow"><div style="flex:1;min-width:0"><div class="timer" data-t0="${c.dispatched_epoch}">${mmss(c.elapsed)}</div>
+        <div style="margin-top:8px;font-size:17px"><span style="color:var(--muted)">since dispatch · </span><b>Response check at ${mmss(c.check_at)}</b></div>
+        <div class="bar ${over?'over':''}"><div style="width:${pct}%"></div></div>${units}</div>
+        ${!compact && c.lat && c.lon ? `<div class="map" id="map-${c.id}"></div>` : ''}</div>
+      <div style="margin-top:auto;padding:14px 0;font-size:18px;color:var(--text2);white-space:pre-line">${esc((c.check_text||'').split('\n')[0])}</div>
+      ${c.lat && c.lon ? `<a class="btn" style="align-self:flex-start;margin-bottom:12px" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}">Open in Maps ›</a>` : ''}
+    </div>
+    ${compact ? '' : `<div class="who" style="min-width:0"><div style="font-size:21px;font-weight:700">Who's riding</div>${who}${standby}
+      <div class="second ${data.band.color}" style="background:var(--${data.band.color})"><b>IF A SECOND CALL COMES IN</b><div>${esc(data.band.text.split(' · ')[0])} · ${data.in_station.length} in station</div></div></div>`}
+  </div>`;
+}
+
+function callMode(){
+  const calls = data.calls.slice(0, 4), more = data.calls.length - calls.length;
+  const c0 = calls[0];
+  const hdr = `<div class="callhdr"><div><b>${calls.length > 1 ? calls.length + ' ACTIVE CALLS' : 'ACTIVE CALL'}</b>
+      ${calls.length === 1 ? ` <span style="font-size:18px;font-weight:600;margin-left:14px">Box ${esc(c0.box||'—')}</span>` : ''}</div>
+      <div style="display:flex;align-items:center;gap:14px">${calls.length===1 ? `<span style="font-weight:600">Dispatched ${fmtTime(c0.dispatched_epoch,{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</span>
+      <button class="btn dark" onclick="dismissCall(${c0.id})">Dismiss</button>` : ''}
+      <b class="mono" id="clock" style="font-size:26px">${fmtTime(Date.now()/1000,{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</b></div></div>`;
+  const cols = calls.length === 1 ? '1fr' : '1fr 1fr';
+  return hdr + `<div class="callgrid ${calls.length>1?'compact':''}" style="grid-template-columns:${cols}">${calls.map(c => callView(c, calls.length>1)).join('')}</div>`
+    + (more > 0 ? `<div class="foot">+${more} more active call${more>1?'s':''}</div>` : '')
+    + (calls.length > 1 ? `<div class="band ${data.band.color}" style="padding:12px 32px"><span class="text" style="font-size:24px">If a second call: ${esc(data.band.text.split(' · ')[0])}</span><span class="meta">${data.in_station.length} in station</span></div>` : '');
+}
+
+function render(){
+  const app = document.getElementById('app');
+  Object.values(maps).forEach(m => m.remove()); maps = {};
+  app.innerHTML = data.calls.length ? callMode() : header() + band() + strip() + normal();
+  data.calls.forEach(c => {
+    const el = document.getElementById('map-'+c.id);
+    if(!el || typeof L === 'undefined') return;
+    const m = L.map(el, {zoomControl:false, attributionControl:true}).setView([c.lat, c.lon], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:18, attribution:'© OpenStreetMap'}).addTo(m);
+    L.circleMarker([c.lat, c.lon], {radius:10, color:'#000', weight:2, fillColor:'#f85149', fillOpacity:1}).addTo(m);
+    const s = data.station;
+    if(s.lat && s.lon){ L.circleMarker([s.lat, s.lon], {radius:7, color:'#d4a017', weight:2, fillColor:'#0b2545', fillOpacity:1}).addTo(m);
+      m.fitBounds([[c.lat,c.lon],[s.lat,s.lon]], {padding:[30,30], maxZoom:15}); }
+    maps[c.id] = m;
+  });
+}
+
+async function load(){
+  try { data = await api('/api/live'); offset = Date.now() - data.now*1000; render(); }
+  catch(e){ if(String(e.message)==='401') location.reload(); }
+}
+
+function tick(){
+  if(!data) return;
+  const now = Date.now()/1000 - offset/1000;
+  const ck = document.getElementById('clock'); if(ck) ck.textContent = fmtTime(now,{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  document.querySelectorAll('.timer').forEach(el => { el.textContent = mmss(Math.max(0, Math.floor(now - Number(el.dataset.t0)))); });
+}
+
+function movePerson(id, name){
+  const d = document.getElementById('move');
+  document.getElementById('moveTitle').textContent = 'Move ' + name;
+  const outs = Object.keys(data.riding).concat(data.calls.flatMap(c => c.units.filter(u=>['alerted','enroute','on_scene'].includes(u.status)).map(u=>u.unit)));
+  const opts = [...new Set(outs)];
+  document.getElementById('moveBtns').innerHTML = opts.map(u => `<button class="btn" onclick="doMove(${id}, '${u}')">Riding ${u}</button>`).join('')
+    + `<button class="btn" onclick="doMove(${id}, null)">In station / standby</button>`;
+  d.showModal();
+}
+async function doMove(id, unit){ document.getElementById('move').close(); await api('/api/crew/move', {member_id:id, unit}); load(); }
+async function confirmCrew(unit){ await api('/api/crew/confirm', {unit}); load(); }
+async function confirmStandby(){ await api('/api/standby/confirm', {}); load(); }
+async function dismissCall(id){ await api('/api/calls/'+id+'/dismiss', {}); load(); }
+async function toggleDuty(code, duty){
+  const next = duty === 'on_duty' ? 'off_duty' : 'on_duty';
+  const d = document.getElementById('move');
+  document.getElementById('moveTitle').textContent = `${code}: set ${next === 'on_duty' ? 'ON DUTY' : 'OFF DUTY'}?`;
+  document.getElementById('moveBtns').innerHTML = `<button class="btn" id="dutyGo">Yes, ${next === 'on_duty' ? 'on duty' : 'off duty'}</button>`;
+  document.getElementById('dutyGo').onclick = async () => {
+    d.close();
+    const f = new URLSearchParams({csrf: CSRF, status: next});
+    await fetch('/manage/units/'+code+'/duty', {method:'POST', body:f, redirect:'manual'});
+    load();
+  };
+  d.showModal();
+}
+
+load(); setInterval(load, 4000); setInterval(tick, 1000);
+</script>
+</body>
+</html>

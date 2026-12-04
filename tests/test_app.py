@@ -63,7 +63,7 @@ def test_full_flow(client):
         content_type="multipart/form-data")
     assert r.status_code == 302, r.get_data(as_text=True)[:500]
     page = client.get("/manage/members").get_data(as_text=True)
-    assert "R. Campion" in page and "K1, K2" in page and "Spare" not in page
+    assert "Ryan Campion" in page and "K1, K2" in page and "Spare" not in page
 
     # Toggle a qual via the instant-save endpoint.
     mid = re.search(r'data-m="(\d+)" data-u="TT446"', page).group(1)
@@ -85,7 +85,7 @@ def test_full_flow(client):
         "csrf": tok, "step": "apply", "url": "",
         "file": (BytesIO(CSV.encode()), "roster.csv")}, content_type="multipart/form-data")
     page = client.get("/manage/members").get_data(as_text=True)
-    assert page.count("R. Campion") == 1
+    assert page.count("<b>Ryan Campion</b>") == 1
 
     # Add a user, temp password shown once, must change at first login.
     r = client.post("/manage/users", data={"csrf": tok, "action": "add", "username": "lt", "role": "officer"})
@@ -142,7 +142,7 @@ def test_mirror_sync(client, monkeypatch):
     r = client.post("/manage/integrations", data={"csrf": tok, "mirror_url": "http://x/roster",
         "mirror_interval": "15", "action": "mirror_now"}, follow_redirects=True)
     page = r.get_data(as_text=True)
-    assert "In: R. Campion" in page and "Ghost (fob ZZZ)" in page
+    assert "In: Ryan Campion" in page and "Ghost (fob ZZZ)" in page
     assert client.get("/api/staffing").get_json()["band"]["text"] == "Staffed: E441 or S442"
     del remote["K5"]
     client.post("/manage/integrations", data={"csrf": tok, "mirror_url": "http://x/roster",
@@ -450,3 +450,42 @@ def test_delete_member_and_user(client):
     uid = re.findall(r'name="uid" value="(\d+)"', page)[-1]
     r = client.post("/manage/users", data={"csrf": tok, "action": "delete", "uid": uid}, follow_redirects=True)
     assert "<b>tmp</b>" not in r.get_data(as_text=True)
+
+
+def test_live_screen_and_actions(client, monkeypatch):
+    sent = []
+    tok, call = _setup_calls(client, monkeypatch)
+    import watchdesk.notify as n
+    monkeypatch.setattr(n, "_post", lambda bot, text: sent.append(text) or 202)
+    client.post("/manage/integrations", data={"csrf": tok, "groupme_enabled": "1",
+        "groupme_staffing_bot": "S", "groupme_incident_bot": "I", "action": "save"})
+    # Normal screen
+    client.post("/api/in/roster", json={"roster": [{"id": "K1"}, {"id": "K3"}, {"id": "K4"}, {"id": "K5"}]},
+                headers={"Authorization": "Bearer x"})
+    assert client.get("/live").status_code == 200
+    # Kiosk link works without login
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new", "scope": "kiosk"}).get_data(as_text=True)
+    k = re.search(r'live\?k=(wd_[A-Za-z0-9_\-]+)', page).group(1)
+    # Call mode
+    call("SFRESD - STRUC FIRE", "E441", ["K1", "K3", "K4", "K5"])
+    d = client.get("/api/live").get_json()
+    assert len(d["calls"]) == 1 and d["calls"][0]["units"][0]["unit"] == "E441"
+    assert len(d["riding"]["E441"]) == 4 and d["can_edit"] is True
+    # Officer moves one rider back to station -> confirmed, stays in station
+    mid = d["riding"]["E441"][0]["id"]
+    assert client.post("/api/crew/move", json={"member_id": mid, "unit": None}, headers={"X-CSRF": tok}).status_code == 200
+    d = client.get("/api/live").get_json()
+    assert mid in [p["id"] for p in d["in_station"]] and len(d["riding"]["E441"]) == 3
+    # Kiosk view (no login)
+    client.post("/logout", data={"csrf": tok})
+    assert client.get("/api/live").status_code == 401
+    d = client.get(f"/api/live?k={k}").get_json()
+    assert d["can_edit"] is False and len(d["calls"]) == 1
+    # Response check fires once after 3:00
+    import time
+    from watchdesk.calls import response_checks
+    with client.application.app_context():
+        assert response_checks(now=time.time() + 200) == 1
+        assert response_checks(now=time.time() + 210) == 0
+    time.sleep(0.2)
+    assert any("Response check · E441 not enroute" in t for t in sent)

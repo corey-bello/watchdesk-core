@@ -14,7 +14,7 @@ from flask import Flask, g, redirect, request, session, url_for
 
 from . import db
 
-__version__ = "0.8.1"
+__version__ = "0.9.0"
 
 
 def _secret_key(data_dir):
@@ -50,7 +50,8 @@ def create_app(test_config=None):
     db.migrate(app.config["DB_PATH"])
     app.teardown_appcontext(db.close_db)
 
-    from . import api, auth, manage
+    from . import api, auth, live, manage
+    app.register_blueprint(live.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(manage.bp)
     app.register_blueprint(api.bp)
@@ -87,6 +88,6 @@ def create_app(test_config=None):
     def index():
         if not g.get("user"):
             return redirect(url_for("auth.login"))
-        return redirect(url_for("manage.staffing"))
+        return redirect(url_for("live.page"))
 
     return app

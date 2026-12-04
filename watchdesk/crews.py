@@ -31,7 +31,7 @@ def _people_on_duty(db):
     quals = {}
     for r in db.execute("SELECT member_id, unit_code FROM driver_quals"):
         quals.setdefault(r["member_id"], set()).add(r["unit_code"])
-    return [Person(r["id"], f"{r['first'][:1]}. {r['last']}", bool(r["is_ff"]), bool(r["is_emt"]),
+    return [Person(r["id"], f"{r['first']} {r['last']}", bool(r["is_ff"]), bool(r["is_emt"]),
                    frozenset(quals.get(r["id"], ()))) for r in rows]
 
 
@@ -94,11 +94,16 @@ def recompute(announce=True):
     from . import repo
     units = {u.code: u for u in repo.units(include_inactive=True, raw=True)}
     people = {p.id: p for p in _people_on_duty(db)}
-    confirmed = {r["member_id"]: r for r in db.execute("SELECT * FROM assignments WHERE state = 'confirmed'")}
+    out = units_out(db)
+    out_codes = {u for u, *_ in out}
     db.execute("DELETE FROM assignments WHERE state = 'assumed'")
     db.execute("DELETE FROM assignments WHERE member_id NOT IN (SELECT member_id FROM on_duty)")
+    # Officer-set crews end when their unit is back; "keep in station" ends when nothing is out.
+    for r in db.execute("SELECT member_id, unit_code FROM assignments").fetchall():
+        if (r["unit_code"] == "_station" and not out_codes) or (r["unit_code"] != "_station" and r["unit_code"] not in out_codes):
+            db.execute("DELETE FROM assignments WHERE member_id = ?", (r["member_id"],))
+    confirmed = {r["member_id"]: r for r in db.execute("SELECT * FROM assignments WHERE state = 'confirmed'")}
     pool = [p for pid, p in people.items() if pid not in confirmed]
-    out = units_out(db)
     for code, status, call, _ in out:
         if code not in units:
             continue
@@ -117,7 +122,8 @@ def recompute(announce=True):
             db.execute("INSERT OR REPLACE INTO assignments (member_id, unit_code, call_id, seat, state) "
                        "VALUES (?,?,?,?, 'assumed')", (p.id, code, call["id"] if call else None, seat))
             pool.remove(p)
-    _standby(db, out, units, pool, announce)
+    standby = pool + [people[pid] for pid, r in confirmed.items() if r["unit_code"] == "_station" and pid in people]
+    _standby(db, out, units, standby, announce)
     db.commit()
     return out
 
@@ -155,4 +161,5 @@ def _standby(db, out, units, pool, announce):
 
 def riding():
     """{member_id: unit_code} for everyone committed to a unit."""
-    return {r["member_id"]: r["unit_code"] for r in get_db().execute("SELECT member_id, unit_code FROM assignments")}
+    return {r["member_id"]: r["unit_code"] for r in get_db().execute(
+        "SELECT member_id, unit_code FROM assignments WHERE unit_code != '_station'")}

@@ -70,6 +70,8 @@ def poll_once():
     if get_setting("radio_enabled", "0") == "1" and url:
         changes = apply(fetch(url))
     crews.recompute()  # also runs the safety timeout and standby status
+    from .calls import response_checks
+    response_checks()
     return changes
 
 

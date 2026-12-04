@@ -7,22 +7,28 @@
 {% if new_token %}
 <div class="card" style="margin-bottom:20px;border-left:4px solid var(--yellow);max-width:760px">
   <b>New token "{{ new_token[0] }}"</b>
-  <p class="muted" style="margin:6px 0 10px">Shown once. Copy it now into the Node-RED "Watch Desk feed" function. If you lose it, revoke it and make another.</p>
+  {% if new_token[2] == 'kiosk' %}
+  <p class="muted" style="margin:6px 0 10px">Shown once. Open this link on the station TV (bookmark it). It shows the station screen without a login, read-only. Anyone with the link can see it, so keep it on station screens.</p>
+  <span class="temp" style="font-size:14px;word-break:break-all">{{ request.host_url }}live?k={{ new_token[1] }}</span>
+  {% else %}
+  <p class="muted" style="margin:6px 0 10px">Shown once. Copy it now into the Node-RED function. If you lose it, revoke it and make another.</p>
   <span class="temp" style="font-size:14px;word-break:break-all">{{ new_token[1] }}</span>
+  {% endif %}
 </div>
 {% endif %}
 
 <div class="card" style="max-width:760px;margin-bottom:20px">
-  <h2 style="margin-top:0">Input tokens</h2>
+  <h2 style="margin-top:0">Tokens and station screen links</h2>
   <p class="muted small" style="margin-top:0">Let other systems send data in (the Node-RED feed now; the radio module later). Last push from the old system: <b>{{ mir.push_last or 'never' }}</b></p>
-  {% if tokens %}<table style="margin-bottom:12px"><thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
-  {% for t in tokens %}<tr><td>{{ t.name }}</td><td class="small mono">{{ t.created_at }}</td><td class="small mono">{{ t.last_used or 'never' }}</td>
+  {% if tokens %}<table style="margin-bottom:12px"><thead><tr><th>Name</th><th>Kind</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
+  {% for t in tokens %}<tr><td>{{ t.name }}</td><td class="small">{{ 'Station screen' if t.scope == 'kiosk' else 'Input' }}</td><td class="small mono">{{ t.created_at }}</td><td class="small mono">{{ t.last_used or 'never' }}</td>
     <td><form method="post" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="tid" value="{{ t.id }}"><button class="danger" name="action" value="token_revoke">Revoke</button></form></td></tr>{% endfor %}
   </tbody></table>{% endif %}
   <form method="post" class="row" style="align-items:flex-end">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <div style="flex:1;min-width:200px"><label>Token name</label><input name="token_name" placeholder="Node-RED feed"></div>
-    <button name="action" value="token_new" type="submit">Create token</button>
+    <div style="flex:1;min-width:200px"><label>Name</label><input name="token_name" placeholder="Node-RED feed / Bay TV"></div>
+    <div><label>Kind</label><select name="scope" style="width:auto"><option value="input">Input token (Node-RED, radio)</option><option value="kiosk">Station screen link (TV)</option></select></div>
+    <button name="action" value="token_new" type="submit">Create</button>
   </form>
 </div>
 

@@ -53,7 +53,8 @@ def staffing():
     status = station_status(repo.units(), repo.people(), repo.riding())
     db = get_db()
     status["riding"] = [dict(r) for r in db.execute(
-        "SELECT a.unit_code, a.seat, a.state, m.first, m.last FROM assignments a JOIN members m ON m.id = a.member_id")]
+        "SELECT a.unit_code, a.seat, a.state, m.first, m.last FROM assignments a JOIN members m ON m.id = a.member_id "
+        "WHERE a.unit_code != '_station'")]
     status["standby"] = {"status": get_setting("standby_status", "none"), "text": get_setting("standby_text", "")}
     return jsonify(status)
 

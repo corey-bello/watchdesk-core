@@ -41,7 +41,7 @@ def staffing():
     on_duty_ids = {r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")}
     riding = {}
     for r in db.execute("SELECT a.unit_code, a.seat, a.state, m.* FROM assignments a JOIN members m "
-                        "ON m.id = a.member_id ORDER BY a.unit_code, a.seat"):
+                        "ON m.id = a.member_id WHERE a.unit_code != '_station' ORDER BY a.unit_code, a.seat"):
         riding.setdefault(r["unit_code"], []).append((r["seat"], repo.display_name(r, ranks), r["state"]))
     in_station = repo.people()
     standby = {"status": get_setting("standby_status", "none"), "text": get_setting("standby_text", "")}
@@ -624,13 +624,14 @@ def integrations():
         if f.get("action") in ("token_new", "token_revoke"):
             from .api import hash_token
             if f["action"] == "token_new":
-                name = f.get("token_name", "").strip() or "Input"
+                scope = "kiosk" if f.get("scope") == "kiosk" else "input"
+                name = f.get("token_name", "").strip() or ("Station screen" if scope == "kiosk" else "Input")
                 raw = "wd_" + secrets.token_urlsafe(32)
                 db.execute("INSERT INTO api_tokens (name, token_hash, scope, created_by) VALUES (?,?,?,?)",
-                           (name, hash_token(raw), "input", actor()))
+                           (name, hash_token(raw), scope, actor()))
                 audit(actor(), "token_created", name)
                 db.commit()
-                return render_template("manage/integrations.html", **{**_integrations_ctx(), "new_token": (name, raw)})
+                return render_template("manage/integrations.html", **{**_integrations_ctx(), "new_token": (name, raw, scope)})
             db.execute("UPDATE api_tokens SET revoked = 1 WHERE id = ?", (int(f.get("tid", 0)),))
             audit(actor(), "token_revoked", f.get("tid", ""))
             db.commit()

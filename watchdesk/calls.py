@@ -188,3 +188,37 @@ def from_cad_email(text):
         "lon": gps.group(2) if gps else None,
         "details": text,
     }}}
+
+
+def response_checks(now=None):
+    """Post a response check for each alerted unit that hasn't gone enroute by
+    3:00 after dispatch (time on the page). Once per unit per call."""
+    import time as _time
+    from .live import dispatch_epoch
+    from .db import get_setting
+    db = get_db()
+    now = now or _time.time()
+    secs = int(get_setting("response_check_seconds", "180") or 180)
+    st = db.execute("SELECT timezone FROM station WHERE id = 1").fetchone()
+    tz = st["timezone"] if st else "America/New_York"
+    posted = 0
+    for c in db.execute("SELECT * FROM calls WHERE our_units != '[]' AND received_at > datetime('now', '-30 minutes')"):
+        t0 = dispatch_epoch(c, tz)
+        if now - t0 < secs or now - t0 > secs + 600:
+            continue
+        for u in json.loads(c["our_units"] or "[]"):
+            done = db.execute("SELECT 1 FROM events WHERE type = 'response_check' AND payload = ?",
+                              (json.dumps({"call_id": c["id"], "unit": u}),)).fetchone()
+            went = db.execute("SELECT 1 FROM unit_events WHERE unit = ? AND status IN ('enroute','on_scene') "
+                              "AND (call_id = ? OR ts >= ?)", (u, c["id"], c["received_at"])).fetchone()
+            cleared = db.execute("SELECT 1 FROM unit_clears WHERE call_id = ? AND unit = ?", (c["id"], u)).fetchone()
+            if done or went or cleared:
+                continue
+            db.execute("INSERT INTO events (type, payload) VALUES ('response_check', ?)",
+                       (json.dumps({"call_id": c["id"], "unit": u}),))
+            where = " · ".join(x for x in (c["code"], c["address"]) if x)
+            m, s = divmod(secs, 60)
+            notify.send("response_check", f"⏱ Response check · {u} not enroute · {m}:{s:02d} since dispatch · {where}")
+            posted += 1
+    db.commit()
+    return posted
