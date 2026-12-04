@@ -30,7 +30,7 @@ def staffing():
     """Live staffing from who's on duty, plus a 'what if' check with any members."""
     db = get_db()
     units = repo.units()
-    live = station_status(units, repo.people())
+    live = station_status(units, repo.people(), repo.riding())
     members = db.execute(
         "SELECT * FROM members WHERE active = 1 ORDER BY last, first"
     ).fetchall()
@@ -39,8 +39,15 @@ def staffing():
     picked = request.args.getlist("m")
     whatif = station_status(units, repo.people(picked)) if picked else None
     on_duty_ids = {r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")}
+    riding = {}
+    for r in db.execute("SELECT a.unit_code, a.seat, a.state, m.* FROM assignments a JOIN members m "
+                        "ON m.id = a.member_id ORDER BY a.unit_code, a.seat"):
+        riding.setdefault(r["unit_code"], []).append((r["seat"], repo.display_name(r, ranks), r["state"]))
+    in_station = repo.people()
+    standby = {"status": get_setting("standby_status", "none"), "text": get_setting("standby_text", "")}
     return render_template(
         "manage/staffing.html",
+        riding=riding, in_station=in_station, standby=standby,
         live=live, whatif=whatif, picked=set(picked), units=units,
         members=members, ranks=ranks, quals=quals, on_duty_ids=on_duty_ids,
         display_name=repo.display_name,
@@ -349,7 +356,9 @@ def unit_duty(code):
         "WHERE code = ?", (status, actor(), code))
     audit(actor(), "unit_duty", f"{code}: {unit['duty_status']} → {status}")
     event("unit_duty", {"unit": code, "status": status})
-    band = station_status(repo.units(), repo.people())["band"]["text"]
+    from . import crews
+    crews.recompute()
+    band = station_status(repo.units(), repo.people(), repo.riding())["band"]["text"]
     words = {"on_duty": "ON DUTY", "off_duty": "OFF DUTY", "oos": "OUT OF SERVICE"}[status]
     icon = "🟢" if status == "on_duty" else "⚪"
     notify.send("unit_duty", f"{icon} {code} {words} · {band}")

@@ -19,6 +19,21 @@
 {% else %}
   {{ status(live) }}
 
+  {% if riding %}
+  <h2>Out on calls</h2>
+  <div class="strip">
+    {% for unit, crew in riding.items() %}
+    <div><b>{{ unit }}</b>
+      {% for seat, name, st in crew %}<div class="small" style="{{ 'color:var(--muted);font-style:italic' if st == 'assumed' }}">{{ name }} <span class="muted">· {{ seat }}</span></div>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="muted small" style="margin-top:6px">Italic = assumed by the system until an officer confirms or the unit clears.</p>
+  {% endif %}
+
+  <h2>{% if standby.status != 'none' %}Standby{% if standby.status == 'confirmed' %} <span class="s-staffed">· crew confirmed</span>{% else %} <span style="color:var(--yellow)">· crew pending</span>{% endif %}{% else %}In station{% endif %} · {{ in_station|length }}</h2>
+  <div class="small" style="color:var(--text2)">{{ in_station|map(attribute='name')|join(', ') or 'Nobody' }}</div>
+
   <h2>What-if check</h2>
   <p class="lede">Tick who's in station and press Check. Use this to test driver quals and seat rules before anything goes live.</p>
   <form method="get">

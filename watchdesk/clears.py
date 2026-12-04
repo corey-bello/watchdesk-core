@@ -150,6 +150,8 @@ def handle(text):
     text_out = words + where + times
     notify.send("clear", text_out)
     db.commit()
+    from . import crews
+    crews.recompute()
     return cid, text_out
 
 

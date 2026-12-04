@@ -87,9 +87,11 @@ def band_message(status, changes):
 
 
 def after_change(db, changes):
-    """Recompute staffing; post to the staffing group if the band changed."""
-    status = station_status(repo.units(), repo.people())
-    key = status["band"]["color"] + "|" + status["band"]["text"]
+    """Recompute crews and staffing; post to the staffing group if the band changed."""
+    from . import crews
+    crews.recompute()
+    status = station_status(repo.units(), repo.people(), repo.riding())
+    key = status["band"]["color"] + "|" + status["band"]["text"].split(" · ")[0]
     last = get_setting("last_band", "")
     if key != last:
         set_setting("last_band", key)

@@ -18,6 +18,7 @@ MIGRATIONS = [
     "schema_v4.sql",  # v4: unit clears
     "schema_v5.sql",  # v5: CAD numbers
     "schema_v6.sql",  # v6: unit status
+    "schema_v7.sql",  # v7: crews (assignments)
 ]
 
 

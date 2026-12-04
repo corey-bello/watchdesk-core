@@ -23,12 +23,16 @@ def quals_by_member():
     return out
 
 
-def people(member_ids=None):
-    """Person objects for the given members (default: everyone on duty)."""
+def people(member_ids=None, keep_riders_of=()):
+    """Person objects for the given members (default: everyone on duty and in station,
+    i.e. not riding a unit). keep_riders_of: units whose riders still count (a new call's own units)."""
     db = get_db()
     if member_ids is None:
+        marks = ",".join("?" * len(keep_riders_of)) if keep_riders_of else "''"
         rows = db.execute(
-            "SELECT m.* FROM members m JOIN on_duty d ON d.member_id = m.id WHERE m.active = 1"
+            "SELECT m.* FROM members m JOIN on_duty d ON d.member_id = m.id WHERE m.active = 1 "
+            f"AND m.id NOT IN (SELECT member_id FROM assignments WHERE unit_code NOT IN ({marks}))",
+            list(keep_riders_of)
         ).fetchall()
     else:
         ids = [int(i) for i in member_ids]
@@ -51,7 +55,8 @@ def people(member_ids=None):
     ]
 
 
-def units(include_inactive=False):
+def units(include_inactive=False, raw=False, this_call_a911=None):
+    """raw=True: duty status only (ignores units out on calls)."""
     db = get_db()
     seats = {}
     for s in db.execute("SELECT * FROM unit_seats ORDER BY unit_code, seat_no"):
@@ -59,8 +64,10 @@ def units(include_inactive=False):
             Seat(s["name"], s["kind"], bool(s["required"]), s["crew_roles"])
         )
     q = "SELECT * FROM units" + ("" if include_inactive else " WHERE active = 1") + " ORDER BY sort, code"
-    out = {r["unit"]: r["status"] for r in db.execute(
-        "SELECT unit, status FROM unit_status WHERE status IN ('alerted','enroute','on_scene')")}
+    out = {}
+    if not raw:
+        from .crews import units_out
+        out = {u: st for u, st, _c, _k in units_out(db, this_call_a911)}
     return [
         Unit(
             code=u["code"],
@@ -75,3 +82,8 @@ def units(include_inactive=False):
 
 def unit_status_map():
     return {r["unit"]: r["status"] for r in get_db().execute("SELECT unit, status FROM unit_status")}
+
+
+def riding():
+    """{member_id: unit_code} for everyone committed to a unit that's out."""
+    return {r["member_id"]: r["unit_code"] for r in get_db().execute("SELECT member_id, unit_code FROM assignments")}

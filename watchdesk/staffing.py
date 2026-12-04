@@ -131,7 +131,7 @@ STATE_LABELS = {
 }
 
 
-def station_status(units, people):
+def station_status(units, people, riding=None):
     """Status band + unit strip.
 
     band:  RED     nobody in station
@@ -163,6 +163,11 @@ def station_status(units, people):
         if others:
             text += " · " + ", ".join(others) + " staffed"
 
+    if riding:
+        by_unit = {}
+        for unit in riding.values():
+            by_unit[unit] = by_unit.get(unit, 0) + 1
+        text += " · " + ", ".join(f"{n} out on {u}" for u, n in sorted(by_unit.items()))
     return {
         "band": {"color": color, "text": text},
         "strip": strip,

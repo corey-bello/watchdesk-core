@@ -16,6 +16,9 @@ STATE_WAIT = {
     "needs_crew": "crew for {u}",
     "needs_driver_and_crew": "a driver and crew for {u}",
     "off_duty": "{u} (off duty)",
+    "alerted": "{u} (on another call)",
+    "enroute": "{u} (on another call)",
+    "on_scene": "{u} (on another call)",
 }
 
 
@@ -92,7 +95,7 @@ def dispatch_check(alerted, units, people, short_name, category=None):
     from . import categories
     results = []
     for unit, size, why in categories.plan(category, alerted, units):
-        state = unit_state(unit, people) if unit.in_service else "off_duty"
+        state = unit.out or (unit_state(unit, people) if unit.in_service else "off_duty")
         results.append({"unit": unit.code, "state": state, "crew_size": size, "why": why})
         if state == "staffed":
             crew = assign([unit], people)[unit.code]
@@ -135,14 +138,14 @@ def handle(body):
                 db.commit()
             return row["id"], False, row["check_text"]
 
-    units = repo.units()
-    alerted = our_units_in(a["units_raw"], [u.code for u in units])
+    units = repo.units(this_call_a911=a["a911_id"] or None)
+    alerted = our_units_in(a["units_raw"], [u.code for u in repo.units(raw=True)])
     station = db.execute("SELECT name, short_name FROM station WHERE id = 1").fetchone()
     short = (station["name"].split()[0] if station and station["name"] else "Station")
     from . import categories
     category, _how = categories.match(a["code"])
     if alerted:
-        check, text = dispatch_check(alerted, units, repo.people(), short, category)
+        check, text = dispatch_check(alerted, units, repo.people(keep_riders_of=alerted), short, category)
         if category is not None:
             check["category"] = category["name"]
         where = " · ".join(x for x in (a["box"] and f"Box {a['box']}", a["description"], a["address"]) if x)
@@ -162,6 +165,9 @@ def handle(body):
     if text:
         notify.send("dispatch", text)
     db.commit()
+    if alerted:
+        from . import crews
+        crews.recompute()
     return cid, True, text
 
 

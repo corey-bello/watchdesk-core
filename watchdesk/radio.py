@@ -64,10 +64,13 @@ def units_out():
 
 
 def poll_once():
+    from . import crews
     url = get_setting("radio_url", "")
-    if get_setting("radio_enabled", "0") != "1" or not url:
-        return None
-    return apply(fetch(url))
+    changes = None
+    if get_setting("radio_enabled", "0") == "1" and url:
+        changes = apply(fetch(url))
+    crews.recompute()  # also runs the safety timeout and standby status
+    return changes
 
 
 def start(app):

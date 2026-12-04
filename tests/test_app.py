@@ -213,7 +213,15 @@ def _setup_calls(client, monkeypatch):
     H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
     n_ = iter(range(1000, 2000))
 
-    def call(desc, units, fobs):
+    def call(desc, units, fobs, keep_previous=False):
+        if not keep_previous:  # each check starts with every unit home
+            from watchdesk.db import connect
+            import os
+            d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+            d.execute("UPDATE calls SET received_at = datetime('now', '-2 days')")
+            d.execute("DELETE FROM assignments")
+            d.commit()
+            d.close()
         client.post("/api/in/roster", json={"roster": [{"id": f} for f in fobs]}, headers=H)
         body = {"alert": {"id": next(n_), "normalized_message": {"description": desc, "units": units}}}
         return client.post("/api/in/active911", json=body, headers=H).get_json()["posted"]
@@ -346,6 +354,9 @@ def test_radio_status(client, monkeypatch):
     call("TRBRD - TROUBLE BREATHING", "E441", ["K1", "K3", "K4", "K5"])
     from watchdesk import radio
     with client.application.app_context():
+        from watchdesk.db import set_setting, get_db
+        set_setting("radio_enabled", "1")
+        get_db().commit()
         board = [{"unit": "E441", "status": "clear", "updated_at": "t0"}]
         radio.apply(board)
         board = [{"unit": "E441", "status": "enroute", "updated_at": "t1"}]
@@ -355,7 +366,7 @@ def test_radio_status(client, monkeypatch):
     st = client.get("/api/staffing").get_json()
     e441 = next(s for s in st["strip"] if s["unit"] == "E441")
     assert e441["state"] == "enroute"
-    assert "E441" not in st["band"]["text"]
+    assert "E441" not in st["band"]["text"].split(" · ")[0]
 
 
 
@@ -389,3 +400,36 @@ def test_cad_email_dispatch_then_active911(client, monkeypatch):
     # Other companies' units like GE441 don't count as ours
     from watchdesk.calls import our_units_in
     assert our_units_in("GM535 E17 GE441 GE494 M60", ["E441", "S442"]) == []
+
+
+def test_second_call_uses_people_left(client, monkeypatch):
+    sent = []
+    tok, call = _setup_calls(client, monkeypatch)
+    import watchdesk.notify as n
+    monkeypatch.setattr(n, "_post", lambda bot, text: sent.append(text) or 202)
+    client.post("/manage/integrations", data={"csrf": tok, "groupme_enabled": "1",
+        "groupme_staffing_bot": "S", "groupme_incident_bot": "I", "action": "save"})
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    four = ["K1", "K3", "K4", "K5"]
+    # Call 1: structure fire, E441 with driver + 3 -> direct; the crew is reserved.
+    assert "direct with E441" in call("SFRESD - STRUC FIRE", "E441", four)
+    st = client.get("/api/staffing").get_json()
+    assert st["in_station"] == 0 and st["band"]["color"] == "red"
+    import time; time.sleep(0.2)
+    assert any("Standby crew pending" in t for t in sent)
+    # Call 2 while E441 is out: S442 has nobody left -> received, not direct.
+    posted = call("TRBRD - TROUBLE BREATHING", "S442", four, keep_previous=True)
+    assert "received" in posted, posted
+    # E441 clears -> crew back in station, all units available.
+    body = ("CodeMessaging message: unit E441 d 17:00:00 e 17:01:00 a 17:08:00 t 00:00:00 h 00:00:00 "
+            "c 17:40:00 title SFRESD")
+    client.post("/api/in/cleartimes", json={"body": body}, headers=H)
+    time.sleep(0.2)
+    # S442's call still holds the reserved crew until its own clear (assumed crew for S442: driver + 1).
+    body2 = body.replace("unit E441", "unit S442").replace("e 17:01:00 a 17:08:00", "e 00:00:00 a 00:00:00")
+    client.post("/api/in/cleartimes", json={"body": body2}, headers=H)
+    time.sleep(0.2)
+    st = client.get("/api/staffing").get_json()
+    assert st["in_station"] == 4
+    assert any("All Hereford units available" in t for t in sent)

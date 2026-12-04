@@ -76,7 +76,7 @@ table.quals td.c { padding: 6px; }
 .band.red { background: var(--red); } .band.yellow { background: var(--yellow); }
 .band.green { background: var(--green); } .band.blue { background: var(--blue); }
 .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
-.strip div { background: var(--surface); border-radius: 6px; padding: 10px 12px; }
+.strip > div { background: var(--surface); border-radius: 6px; padding: 10px 12px; }
 .strip b { font-family: var(--mono); font-size: 18px; display: block; }
 .s-staffed { color: var(--green); } .s-needs_driver, .s-needs_crew, .s-needs_driver_and_crew { color: var(--yellow); }
 .s-off_duty { color: var(--faint); }
