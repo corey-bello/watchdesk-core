@@ -126,3 +126,25 @@ def test_integrations_and_duty_message(client, monkeypatch):
     client.post("/manage/units/E441/duty", data={"csrf": tok, "status": "off_duty"})
     import time; time.sleep(0.2)
     assert sent[-1][0] == "S1" and "E441 OFF DUTY" in sent[-1][1]
+
+
+def test_mirror_sync(client, monkeypatch):
+    import watchdesk.mirror as mi
+    tok = setup_admin(client)
+    from io import BytesIO
+    client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv"), "driver_units": ["E441", "S442"]},
+        content_type="multipart/form-data")
+    remote = {"K2": {"id": "K2", "displayName": "R. Campion"}, "K3": {"id": "K3"},
+              "K4": {"id": "K4"}, "K5": {"id": "K5"}, "ZZZ": {"id": "ZZZ", "displayName": "Ghost"}}
+    monkeypatch.setattr(mi, "fetch", lambda url, timeout=8: remote)
+    r = client.post("/manage/integrations", data={"csrf": tok, "mirror_url": "http://x/roster",
+        "mirror_interval": "15", "action": "mirror_now"}, follow_redirects=True)
+    page = r.get_data(as_text=True)
+    assert "In: R. Campion" in page and "Ghost (fob ZZZ)" in page
+    assert client.get("/api/staffing").get_json()["band"]["text"] == "Staffed: E441 or S442"
+    del remote["K5"]
+    client.post("/manage/integrations", data={"csrf": tok, "mirror_url": "http://x/roster",
+        "mirror_interval": "15", "action": "mirror_now"})
+    assert client.get("/api/staffing").get_json()["band"]["color"] == "yellow"

@@ -8,7 +8,7 @@ from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_templat
                    request, url_for)
 from werkzeug.security import generate_password_hash
 
-from . import importer, notify, repo
+from . import importer, mirror, notify, repo
 from .auth import ROLES, actor, login_required, password_problem
 from .db import audit, event, get_db, get_setting, set_setting
 from .staffing import STATE_LABELS, station_status
@@ -440,8 +440,26 @@ def integrations():
         set_setting("groupme_enabled", "1" if f.get("groupme_enabled") else "0")
         for k in ("groupme_staffing_bot", "groupme_incident_bot", "groupme_prefix"):
             set_setting(k, f.get(k, "").strip())
-        audit(actor(), "integrations_saved", "GroupMe")
+        set_setting("mirror_enabled", "1" if f.get("mirror_enabled") else "0")
+        set_setting("mirror_url", f.get("mirror_url", "").strip())
+        set_setting("mirror_interval", str(max(5, int(f.get("mirror_interval") or 15))))
+        audit(actor(), "integrations_saved", "GroupMe, mirror")
         action = f.get("action", "save")
+        if action == "mirror_now":
+            db.commit()
+            try:
+                url = f.get("mirror_url", "").strip()
+                changes = mirror.sync(db, url) if url else None
+                if changes is None:
+                    flash("Enter the old system's roster URL first.")
+                else:
+                    flash(f"Synced: {changes['on_duty']} on duty in the old system. "
+                          f"In: {', '.join(changes['in']) or 'none'}. Out: {', '.join(changes['out']) or 'none'}."
+                          + (f" Not found here (fob not in roster): {', '.join(changes['unknown'])}." if changes['unknown'] else ""))
+            except Exception as e:
+                flash(f"Couldn't reach the old system: {e}")
+            db.commit()
+            return redirect(url_for("manage.integrations"))
         if action in ("test_staffing", "test_incident"):
             kind = "test" if action == "test_staffing" else "test_incident"
             group = "staffing" if kind == "test" else "incident"
@@ -452,7 +470,10 @@ def integrations():
             flash("Saved.")
         db.commit()
         return redirect(url_for("manage.integrations"))
-    return render_template("manage/integrations.html", gm=notify.groupme_config())
+    mir = {k: get_setting("mirror_" + k, d) for k, d in
+           (("enabled", "0"), ("url", "http://192.168.1.130:1880/api/ops/roster"),
+            ("interval", "15"), ("last_ok", ""), ("last_error", ""))}
+    return render_template("manage/integrations.html", gm=notify.groupme_config(), mir=mir)
 
 
 # ---------------------------------------------------------------- audit

@@ -17,8 +17,21 @@
   <div class="field"><label>Put this in front of every message (optional, e.g. [TEST])</label>
     <input name="groupme_prefix" value="{{ gm.prefix }}"></div>
   <p class="muted small">Bot IDs are in GroupMe's developer site (dev.groupme.com → Bots). Anyone with a bot ID can post as that bot, so treat it like a password.</p>
+  <h2>Copy who's on duty from the old system (shadow mode)</h2>
+  <p class="muted small" style="margin-top:0">Reads the old Node-RED on-duty list every few seconds and makes this system match. Nothing in the old system changes. Turn off at cutover.</p>
+  <div class="row" style="margin-bottom:14px">
+    <label class="check"><input type="checkbox" name="mirror_enabled" value="1" {{ 'checked' if mir.enabled == '1' }}> Copy on-duty list</label>
+  </div>
+  <div class="grid2">
+    <div class="field" style="grid-column: span 2"><label>Old system roster URL</label><input name="mirror_url" class="mono small" value="{{ mir.url }}"></div>
+    <div class="field"><label>Check every (seconds)</label><input type="number" name="mirror_interval" min="5" value="{{ mir.interval }}"></div>
+    <div class="field"><label>Status</label>
+      <div class="small" style="padding-top:8px">{% if mir.last_error %}<span style="color:var(--red)">{{ mir.last_error }}</span>{% elif mir.last_ok %}<span class="s-staffed">OK</span> · last {{ mir.last_ok }}{% else %}<span class="muted">Not run yet</span>{% endif %}</div></div>
+  </div>
+
   <div class="row">
     <button class="primary" type="submit" name="action" value="save">Save</button>
+    <button type="submit" name="action" value="mirror_now">Save and sync now</button>
     <button type="submit" name="action" value="test_staffing">Save and send a test to the staffing group</button>
     <button type="submit" name="action" value="test_incident">Save and send a test to the incident group</button>
   </div>

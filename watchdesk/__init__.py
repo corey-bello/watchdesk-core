@@ -14,7 +14,7 @@ from flask import Flask, g, redirect, request, session, url_for
 
 from . import db
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 
 def _secret_key(data_dir):
@@ -77,6 +77,10 @@ def create_app(test_config=None):
             "role_at_least": auth.role_at_least,
             "version": __version__,
         }
+
+    if not app.config.get("TESTING"):
+        from . import mirror
+        mirror.start(app)
 
     @app.route("/")
     def index():
