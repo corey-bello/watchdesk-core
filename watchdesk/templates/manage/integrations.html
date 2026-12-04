@@ -113,6 +113,11 @@
     <div class="field"><label>Warn after no radio traffic for (min)</label><input name="radio_quiet_min" type="number" min="10" value="{{ mir.radio_quiet_min }}" style="width:110px"></div>
   </div>
 
+  <h2>Server watchdog</h2>
+  <p class="muted small" style="margin-top:0">Uptime Kuma posts to <span class="mono">/api/in/alert</span> (input token) when a service goes down or comes back; phones with "Server watchdog" turned on under Notifications get a push.
+    Last alert: {% if mir.watchdog_last %}{{ mir.watchdog_last.ts }} UTC · {{ mir.watchdog_last.text }}{% else %}none yet{% endif %}</p>
+  <div class="field"><label>Watchdog dashboard address (opens when an alert is tapped)</label><input name="watchdog_url" class="mono small" value="{{ mir.watchdog_url }}" placeholder="http://192.168.1.133:3001"></div>
+
   <div class="row">
     <button class="primary" type="submit" name="action" value="save">Save</button>
     <button type="submit" name="action" value="mirror_now">Save and sync now</button>

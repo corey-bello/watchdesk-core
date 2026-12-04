@@ -154,6 +154,28 @@ def clock_in_out():
     return jsonify(ok=changed, detail=text)
 
 
+@bp.route("/in/alert", methods=["POST"])
+def in_alert():
+    """Server watchdog (Uptime Kuma webhook) -> push to phones that turned on 'Server watchdog'.
+    Kuma sends {"msg": "[Node-RED] [🔴 Down] ...", "heartbeat": {"status": 0|1, "msg": ...}, "monitor": {"name": ...}}."""
+    if not _token_ok("input"):
+        abort(401)
+    from . import push
+    data = request.get_json(silent=True) or {}
+    mon = (data.get("monitor") or {}).get("name") or ""
+    hb = data.get("heartbeat") or {}
+    if hb and "status" in hb:
+        up = hb.get("status") == 1
+        text = f"{'✅' if up else '🔴'} {mon or 'Watchdog'} {'back up' if up else 'DOWN'}" + (f" · {hb.get('msg')}" if hb.get("msg") and not up else "")
+    else:
+        text = str(data.get("msg") or data.get("text") or "Watchdog test")[:300]
+    db = get_db()
+    db.execute("INSERT INTO events (type, payload) VALUES ('watchdog', ?)", (__import__("json").dumps({"text": text}),))
+    db.commit()
+    n, detail = push.send("watchdog", text)
+    return jsonify(ok=True, sent_to=n)
+
+
 @bp.route("/in/radio_heartbeat", methods=["POST"])
 def in_radio_heartbeat():
     """The radio side heard traffic (Node-RED copy off /scanner-transcript). Any body."""

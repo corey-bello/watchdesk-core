@@ -20,13 +20,14 @@ KINDS = [
     ("staffing_change", "Station staffing band changes", False),
     ("unit_duty", "Unit placed on / off duty", False),
     ("system", "Radio monitor offline / back online", False),
+    ("watchdog", "Server watchdog: a service on the server is down / back up", False),
 ]
 TITLES = {
     "dispatch": "Call", "response_check": "Response check", "standby": "Standby",
     "enroute": "Unit status", "clear": "Clear", "staffing_change": "Staffing",
-    "unit_duty": "Units", "system": "System", "test": "Test", "test_incident": "Test",
+    "unit_duty": "Units", "system": "System", "watchdog": "Server", "test": "Test", "test_incident": "Test",
 }
-URGENT = {"dispatch", "response_check", "standby", "system"}
+URGENT = {"dispatch", "response_check", "standby", "system", "watchdog"}
 
 
 def _b64(raw):
@@ -119,6 +120,8 @@ def send(kind, text, device_ids=None, wait=False, url="/live"):
     first, _, rest = text.partition("\n")
     payload = {"title": f"{who} · {TITLES.get(kind, 'Watch Desk')}", "body": text[:300], "url": url,
                "tag": kind if kind in ("standby", "system") else f"{kind}-{first[:40]}"}
+    if kind == "watchdog" and get_setting("watchdog_url", ""):
+        payload["url"] = get_setting("watchdog_url")   # the watchdog's dashboard (Integrations)
     ttl, urgency = (600, "high") if kind in URGENT else (3600, "normal")
     rows = [dict(s) for s in subs]
     path = current_app.config["DB_PATH"]

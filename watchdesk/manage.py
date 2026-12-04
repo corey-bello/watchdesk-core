@@ -799,6 +799,8 @@ def integrations():
         set_setting("radio_enabled", "1" if f.get("radio_enabled") else "0")
         set_setting("radio_url", f.get("radio_url", "").strip())
         set_setting("radio_quiet_min", str(max(10, int(f.get("radio_quiet_min") or 60))))
+        if "watchdog_url" in f:
+            set_setting("watchdog_url", f.get("watchdog_url", "").strip())
         if f.get("mirror_password"):  # blank = keep the saved one
             set_setting("mirror_password", f["mirror_password"])
         audit(actor(), "integrations_saved", "GroupMe, mirror")
@@ -844,6 +846,9 @@ def _integrations_ctx():
     import time as _time
     mir["radio_health"] = radio_mod.health()
     mir["radio_quiet_min"] = get_setting("radio_quiet_min", "60")
+    mir["watchdog_url"] = get_setting("watchdog_url", "")
+    wl = get_db().execute("SELECT ts, payload FROM events WHERE type = 'watchdog' ORDER BY id DESC LIMIT 1").fetchone()
+    mir["watchdog_last"] = {"ts": wl["ts"], "text": json.loads(wl["payload"]).get("text", "")} if wl else None
     heard = float(get_setting("radio_last_heard", "0") or 0)
     mir["radio_heard"] = f"{int((_time.time() - heard) // 60)} min ago" if heard else ""
     tokens = get_db().execute("SELECT * FROM api_tokens WHERE revoked = 0 ORDER BY id").fetchall()

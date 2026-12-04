@@ -760,3 +760,28 @@ def test_phase1_timeclock_clock_compare_parity(client, monkeypatch):
     assert n == 1
     pg = client.get("/parity").get_data(as_text=True)
     assert "Hereford&#39;s received" in pg and ("differ" in pg or "same" in pg)
+
+
+def test_watchdog_alert(client, monkeypatch):
+    tok = setup_admin(client)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/x", "keys": {"p256dh": "x", "auth": "y"}}
+    client.post("/api/push/subscribe", json={"subscription": sub}, headers={"X-CSRF": tok})
+    sent = []
+    import watchdesk.push as P
+    monkeypatch.setattr(P, "_deliver", lambda subs, payload, ttl, urg, pem, contact, res:
+                        [sent.append(payload) or res.append((s["id"], "ok", "")) for s in subs])
+    assert client.post("/api/in/alert", json={"msg": "x"}).status_code == 401
+    kuma = {"heartbeat": {"status": 0, "msg": "connect ECONNREFUSED"}, "monitor": {"name": "Node-RED"}, "msg": "[Node-RED] [🔴 Down]"}
+    assert client.post("/api/in/alert", json=kuma, headers=H).get_json()["sent_to"] == 0   # off by default
+    client.post("/me/notifications", data={"csrf": tok, "watchdog": "1"})
+    client.post("/manage/integrations", data={"csrf": tok, "action": "save", "watchdog_url": "http://192.168.1.133:3001",
+                                              "radio_url": "", "mirror_url": ""})
+    import time
+    client.post("/api/in/alert", json=kuma, headers=H); time.sleep(0.3)
+    assert sent[-1]["body"] == "🔴 Node-RED DOWN · connect ECONNREFUSED" and sent[-1]["url"] == "http://192.168.1.133:3001"
+    kuma["heartbeat"]["status"] = 1
+    client.post("/api/in/alert", json=kuma, headers=H); time.sleep(0.3)
+    assert sent[-1]["body"] == "✅ Node-RED back up"
+    assert "✅ Node-RED back up" in client.get("/manage/integrations").get_data(as_text=True)
