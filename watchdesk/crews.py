@@ -46,6 +46,13 @@ def units_out(db, this_call_a911=None):
     timeout = int(get_setting("assumed_timeout_min", "30") or 30)
     out = {}
     if get_setting("radio_enabled", "0") == "1":
+        # Test calls never reach the radio board, so they count from the call itself.
+        for c in db.execute("SELECT * FROM calls WHERE a911_id LIKE 'test-%' AND received_at > datetime('now', ?)",
+                            (f"-{timeout} minutes",)):
+            cleared = {r["unit"] for r in db.execute("SELECT unit FROM unit_clears WHERE call_id = ?", (c["id"],))}
+            for u in json.loads(c["our_units"] or "[]"):
+                if u not in cleared and not (this_call_a911 and c["a911_id"] == this_call_a911):
+                    out[u] = {"status": "alerted", "call": c}
         for r in db.execute("SELECT * FROM unit_status WHERE status IN ('alerted','enroute','on_scene')"):
             if this_call_a911 and r["status"] == "alerted" and r["a911_id"] == this_call_a911:
                 continue

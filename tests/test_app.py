@@ -489,3 +489,18 @@ def test_live_screen_and_actions(client, monkeypatch):
         assert response_checks(now=time.time() + 210) == 0
     time.sleep(0.2)
     assert any("Response check · E441 not enroute" in t for t in sent)
+
+
+def test_test_call_button(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    with client.application.app_context():
+        from watchdesk.db import set_setting, get_db
+        set_setting("radio_enabled", "1")   # live server has the radio board on
+        get_db().commit()
+    r = client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"], "address": "X"}, follow_redirects=True)
+    assert "Test call sent" in r.get_data(as_text=True)
+    d = client.get("/api/live").get_json()
+    assert len(d["calls"]) == 1
+    r = client.post("/calls/test", data={"csrf": tok, "action": "clear"}, follow_redirects=True)
+    assert "Cleared 1 test call" in r.get_data(as_text=True)
+    assert client.get("/api/live").get_json()["calls"] == []

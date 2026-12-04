@@ -3,6 +3,22 @@
 {% block body %}
 <h1>Calls</h1>
 <p class="lede">Active911 alerts copied from the old system, and what this system posted. Compare with the real incident group. Times are UTC.</p>
+{% if role_at_least('officer') %}
+<form method="post" action="{{ url_for('manage.test_call') }}" class="card" style="margin-bottom:20px">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <b>Test call</b> <span class="muted small">Runs the real path: direct check, post to the (test) incident group, crews, call mode on the station screen.</span>
+  <div class="row" style="margin-top:12px;align-items:flex-end">
+    <div><label>Call type</label><select name="code" style="width:auto">
+      {% for c, lbl in [('TRBRD','TRBRD · Medical'), ('CARREST','CARREST · Cardiac arrest'), ('SFRESD','SFRESD · Structure fire'), ('FIREARESD','FIREARESD · Fire alarm'), ('MVCINJ','MVCINJ · MVC'), ('BRUSHS','BRUSHS · Brush'), ('VFIRE','VFIRE · Vehicle fire')] %}
+      <option value="{{ c }}">{{ lbl }}</option>{% endfor %}</select></div>
+    <div><label>Units alerted</label><div class="row">{% for u in units %}<label class="check"><input type="checkbox" name="units" value="{{ u.code }}" {{ 'checked' if u.code == 'E441' }}> <span class="mono">{{ u.code }}</span></label>{% endfor %}</div></div>
+    <div style="min-width:200px;flex:1"><label>Address</label><input name="address" value="2029 MONKTON RD"></div>
+    <input type="hidden" name="lat" value="39.5917"><input type="hidden" name="lon" value="-76.6602">
+    <button class="primary" type="submit">Send test call</button>
+    {% if has_tests %}<button class="danger" type="submit" name="action" value="clear">Clear test calls</button>{% endif %}
+  </div>
+</form>
+{% endif %}
 {% if not rows %}<div class="note">No calls yet. They show up here once Node-RED sends a copy of each Active911 alert.</div>{% else %}
 <div class="tablewrap">
 <table>

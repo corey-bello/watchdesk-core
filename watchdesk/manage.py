@@ -56,13 +56,52 @@ def staffing():
 
 # ---------------------------------------------------------------- calls
 
+@bp.route("/calls/test", methods=["POST"])
+@login_required("officer")
+def test_call():
+    """Send a test call through the real path (dispatch check, GroupMe test bot, crews, call mode)."""
+    import time as _t
+    from . import calls as calls_mod, crews as crews_mod
+    db = get_db()
+    f = request.form
+    if f.get("action") == "clear":
+        ids = [r["id"] for r in db.execute("SELECT id FROM calls WHERE a911_id LIKE 'test-%'")]
+        for cid in ids:
+            db.execute("DELETE FROM unit_clears WHERE call_id = ?", (cid,))
+            db.execute("DELETE FROM assignments WHERE call_id = ?", (cid,))
+            db.execute("DELETE FROM calls WHERE id = ?", (cid,))
+        db.execute("DELETE FROM assignments WHERE unit_code = '_station'")
+        audit(actor(), "test_calls_cleared", str(len(ids)))
+        db.commit()
+        crews_mod.recompute()
+        flash(f"Cleared {len(ids)} test call(s). Crews are back in station.")
+        return redirect(url_for("manage.calls_list"))
+    units = " ".join(f.getlist("units")) or "E441"
+    code = (f.get("code") or "TRBRD").strip().upper()
+    desc = f"{code} - TEST CALL"
+    now = _t.localtime()
+    body = {"alert": {"id": f"test-{int(_t.time())}", "normalized_message": {
+        "description": desc, "units": units, "map_code": "044-09",
+        "address": f.get("address") or "TEST ADDRESS", "city": "HEREFORD",
+        "lat": f.get("lat") or "", "lon": f.get("lon") or "",
+        "details": f"DATE: {_t.strftime('%m-%d-%y', now)} TIME: {_t.strftime('%H:%M:%S', now)}"}}}
+    cid, created, text = calls_mod.handle(body)
+    audit(actor(), "test_call", f"{code} {units}")
+    flash(f"Test call sent: {text.splitlines()[0] if text else 'not ours (no unit matched)'}. Open the station screen to see call mode.")
+    return redirect(url_for("manage.calls_list"))
+
+
 @bp.route("/calls")
 @login_required("viewer")
 def calls_list():
     from .clears import responded_summary
     rows = get_db().execute("SELECT * FROM calls ORDER BY id DESC LIMIT 100").fetchall()
     responded = {r["id"]: responded_summary(r["id"]) for r in rows}
-    return render_template("manage/calls.html", rows=rows, loads=json.loads, responded=responded)
+    units = repo.units(raw=True)
+    st = db_station = get_db().execute("SELECT lat, lon FROM station WHERE id = 1").fetchone()
+    has_tests = get_db().execute("SELECT 1 FROM calls WHERE a911_id LIKE 'test-%' LIMIT 1").fetchone() is not None
+    return render_template("manage/calls.html", rows=rows, loads=json.loads, responded=responded,
+                           units=units, has_tests=has_tests)
 
 
 # ---------------------------------------------------------------- call categories
