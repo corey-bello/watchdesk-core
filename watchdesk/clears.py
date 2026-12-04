@@ -4,6 +4,9 @@ Format seen: "CodeMessaging message: ... unit E441 ... d 17:07:03 e 00:00:00
 a 00:00:00 t 00:00:00 h 00:00:00 c 17:08:02 title ..."
   e = 00:00:00 means the unit never went enroute.
 
+Outcome for a unit that went: arrival time present -> responded; enroute but no
+arrival -> cancelled enroute.
+
 Outcome for a unit that never went (decision log 2026-12-03):
   - another of our units on the call responded  -> cancelled ("E441 cxl")
   - nobody went, cleared before the response check -> cancelled
@@ -58,7 +61,7 @@ def went(e):
 
 def outcome_for(row, others_responded, check_secs):
     if went(row["enroute"]):
-        return "responded"
+        return "responded" if went(row["arrived"]) else "cancelled_enroute"
     if others_responded:
         return "cancelled"
     d, c = _secs(row["dispatched"] or ""), _secs(row["cleared"] or "")
@@ -138,6 +141,7 @@ def handle(text):
         if any(u not in cleared for u in json.loads(call["our_units"] or "[]")):
             outcome = "pending"
     words = {"responded": f"⚪ {unit} clear", "cancelled": f"⚪ {unit} cancelled",
+             "cancelled_enroute": f"⚪ {unit} cancelled enroute",
              "no_response": f"🔴 {unit} no response",
              "pending": f"⚪ {unit} cleared without responding"}.get(outcome, f"⚪ {unit} clear")
     times = ""

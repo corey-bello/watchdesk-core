@@ -264,7 +264,8 @@ def test_clear_times(client, monkeypatch):
     call("FIREARESD - FIRE ALARM", "E441,S442", ["K1", "K3"])
 
     def clear(unit, e, c):
-        body = f"CodeMessaging message: call 1 unit {unit} loc X d 17:00:00 e {e} a 00:00:00 t 00:00:00 h 00:00:00 c {c} title FIRE ALARM"
+        a = "17:08:00" if e != "00:00:00" else "00:00:00"
+        body = f"CodeMessaging message: call 1 unit {unit} loc X d 17:00:00 e {e} a {a} t 00:00:00 h 00:00:00 c {c} title FIRE ALARM"
         return client.post("/api/in/cleartimes", json={"body": body}, headers=H).get_json()
 
     assert "S442 cleared without responding" in clear("S442", "00:00:00", "17:10:00")["result"]
@@ -286,7 +287,8 @@ def test_su448_takes_e441_call(client, monkeypatch):
     assert "direct with E441" in posted   # medical: E441 with 2 is fine too
 
     def clear(unit, e, c):
-        body = f"CodeMessaging message: unit {unit} d 17:00:00 e {e} a 00:00:00 t 00:00:00 h 00:00:00 c {c} title X"
+        a = "17:08:00" if e != "00:00:00" else "00:00:00"
+        body = f"CodeMessaging message: unit {unit} d 17:00:00 e {e} a {a} t 00:00:00 h 00:00:00 c {c} title X"
         return client.post("/api/in/cleartimes", json={"body": body}, headers=H).get_json()["result"]
 
     clear("E441", "00:00:00", "17:05:00")
@@ -307,7 +309,7 @@ def test_clear_matches_by_cad(client, monkeypatch):
     assert "E441" in r["result"] and "ELEVMALF" in r["result"]
     # A newer, unrelated call comes in; SU448's clear for the elevator call must still match by CAD.
     call("TRBRD - TROUBLE BREATHING", "E441", ["K1"])
-    su = real.replace("unit E441", "unit SU448").replace("e 00:00:00 a", "e 08:00:10 a")
+    su = real.replace("unit E441", "unit SU448").replace("e 00:00:00 a 00:00:00", "e 08:00:10 a 08:06:00")
     r = client.post("/api/in/cleartimes", json={"body": su}, headers=H).get_json()
     assert "ELEVMALF" in r["result"] and "SU448 clear" in r["result"]
     page = client.get("/calls").get_data(as_text=True)
@@ -354,3 +356,15 @@ def test_radio_status(client, monkeypatch):
     e441 = next(s for s in st["strip"] if s["unit"] == "E441")
     assert e441["state"] == "enroute"
     assert "E441" not in st["band"]["text"]
+
+
+
+def test_cancelled_enroute(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    call("FIREARESD - FIRE ALARM", "E441", ["K1"])
+    body = "CodeMessaging message: unit E441 d 17:00:00 e 17:02:00 a 00:00:00 t 00:00:00 h 00:00:00 c 17:06:00 title X"
+    r = client.post("/api/in/cleartimes", json={"body": body}, headers=H).get_json()
+    assert "E441 cancelled enroute" in r["result"]
+    assert "cxl enroute" in client.get("/calls").get_data(as_text=True)
