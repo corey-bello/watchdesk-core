@@ -433,3 +433,20 @@ def test_second_call_uses_people_left(client, monkeypatch):
     st = client.get("/api/staffing").get_json()
     assert st["in_station"] == 4
     assert any("All Hereford units available" in t for t in sent)
+
+
+def test_delete_member_and_user(client):
+    tok = setup_admin(client)
+    from io import BytesIO
+    client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv"), "driver_units": ["E441"]}, content_type="multipart/form-data")
+    page = client.get("/manage/members").get_data(as_text=True)
+    mid = re.search(r'/manage/members/(\d+)">Edit</a>', page).group(1)
+    r = client.post(f"/manage/members/{mid}", data={"csrf": tok, "action": "delete"}, follow_redirects=True)
+    assert "Deleted" in r.get_data(as_text=True)
+    client.post("/manage/users", data={"csrf": tok, "action": "add", "username": "tmp", "role": "viewer"})
+    page = client.get("/manage/users").get_data(as_text=True)
+    uid = re.findall(r'name="uid" value="(\d+)"', page)[-1]
+    r = client.post("/manage/users", data={"csrf": tok, "action": "delete", "uid": uid}, follow_redirects=True)
+    assert "<b>tmp</b>" not in r.get_data(as_text=True)

@@ -44,6 +44,7 @@
         <button name="action" value="reset" type="submit">Reset password</button>
         {% if u.active %}<button class="danger" name="action" value="disable" type="submit">Disable</button>
         {% else %}<button name="action" value="enable" type="submit">Enable</button>{% endif %}
+        <button class="danger" name="action" value="delete" type="submit" onclick="return confirm('Delete login {{ u.username }}?')">Delete</button>
       </form>
       {% endif %}
     </td>

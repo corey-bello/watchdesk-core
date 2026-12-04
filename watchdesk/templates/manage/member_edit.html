@@ -33,6 +33,12 @@
     <div class="field"><label>GroupMe user ID (for /in /out commands)</label><input name="groupme_user_id" class="mono" value="{{ v.groupme_user_id or '' }}"></div>
   </div>
   <div class="field"><label>Notes</label><textarea name="notes" rows="2">{{ v.notes or '' }}</textarea></div>
-  <button class="primary" type="submit">Save</button>
+  <div class="row">
+    <button class="primary" type="submit">Save</button>
+    {% if member and role_at_least('admin') %}
+    <button class="danger" type="submit" name="action" value="delete" formnovalidate
+      onclick="return confirm('Delete {{ member.first }} {{ member.last }} for good? Their fobs and driver quals go too. To keep their history, untick Active instead.')">Delete member</button>
+    {% endif %}
+  </div>
 </form>
 {% endblock %}

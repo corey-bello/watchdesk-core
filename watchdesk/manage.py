@@ -267,6 +267,15 @@ def member_edit(mid=None):
             abort(404)
     units = repo.units(include_inactive=True)
     error = None
+    if request.method == "POST" and request.form.get("action") == "delete" and member:
+        if g.user["role"] != "admin":
+            abort(403)
+        db.execute("DELETE FROM members WHERE id = ?", (mid,))  # fobs, quals, on duty, crews go with it
+        db.execute("UPDATE users SET member_id = NULL WHERE member_id = ?", (mid,))
+        audit(actor(), "member_deleted", f"{member['first']} {member['last']} (LOSAP {member['losap'] or '-'})")
+        db.commit()
+        flash(f"Deleted {member['first']} {member['last']}.")
+        return redirect(url_for("manage.members"))
     if request.method == "POST":
         f = request.form
         first, last = f.get("first", "").strip(), f.get("last", "").strip()
@@ -544,6 +553,10 @@ def users():
             elif action == "member":
                 db.execute("UPDATE users SET member_id = ? WHERE id = ?", (f.get("member_id") or None, uid))
                 audit(actor(), "user_member_link", target["username"])
+            elif action == "delete" and target["id"] != g.user["id"]:
+                db.execute("DELETE FROM users WHERE id = ?", (uid,))
+                audit(actor(), "user_deleted", target["username"])
+                flash(f"Deleted login {target['username']}.")
             elif action in ("disable", "enable"):
                 db.execute("UPDATE users SET active = ? WHERE id = ?", (int(action == "enable"), uid))
                 audit(actor(), "user_" + action + "d", target["username"])
