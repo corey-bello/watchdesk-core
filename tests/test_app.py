@@ -312,3 +312,23 @@ def test_clear_matches_by_cad(client, monkeypatch):
     assert "ELEVMALF" in r["result"] and "SU448 clear" in r["result"]
     page = client.get("/calls").get_data(as_text=True)
     assert "<b>SU448</b>" in page and "E441 cxl" in page
+
+
+def test_alert_cad_and_time_from_email_text(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    email = ("BOX: 060-17\nCALL: BACKD - BACK PAIN - NOT ALERT/ASHEN - ALS\nADDR:1 MUSKET CT\n"
+             "UNIT: A855 E441 STA85A\nDATE: 12-01-26\nTIME: 10:05:52\nID: F1201-263350132")
+    body = {"alert": {"id": 664000001, "normalized_message": {"description": "BACKD - BACK PAIN",
+            "units": "A855 E441 STA85A", "map_code": "060-17", "details": email}}}
+    client.post("/api/in/active911", json=body, headers=H)
+    from watchdesk.db import connect
+    import os
+    db = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    row = db.execute("SELECT cad, dispatched, our_units FROM calls ORDER BY id DESC LIMIT 1").fetchone()
+    assert row["cad"] == "263350132" and row["dispatched"] == "2026-12-01 10:05:52"
+    assert row["our_units"] == '["E441"]'
+    from watchdesk.calls import our_units_in
+    codes = ["E441", "S442", "SU448", "ATV44"]
+    assert our_units_in("STA44A A855, Engine 441 / SU448", codes) == ["E441", "SU448"]

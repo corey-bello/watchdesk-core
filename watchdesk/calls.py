@@ -36,7 +36,18 @@ def parse_alert(body):
         except (TypeError, ValueError):
             return None
 
+    # The dispatch email Active911 parses carries the CAD ID ("ID: F1201-263350132") and the
+    # dispatch time ("DATE: 12-01-26" / "TIME: 10:05:52"). Find them anywhere in the payload.
+    blob = json.dumps(body or {})
+    cad = re.search(r"\b[A-Z]\d{4}-(\d{6,})\b", blob)
+    t = re.search(r"TIME:\s*(\d{1,2}:\d{2}:\d{2})", blob)
+    dte = re.search(r"DATE:\s*(\d{1,2})-(\d{1,2})-(\d{2})", blob)
+    dispatched = nm.get("received") or None
+    if t and dte:
+        mo, dy, yr = dte.groups()
+        dispatched = f"20{yr}-{int(mo):02d}-{int(dy):02d} {t.group(1)}"
     return {
+        "cad": cad.group(1) if cad else None,
         "a911_id": str(alert.get("id") or ""),
         "description": desc,
         "code": re.split(r"[\s\-]+", desc, maxsplit=1)[0].upper() if desc else "",
@@ -46,33 +57,31 @@ def parse_alert(body):
         "lat": num(nm.get("lat")),
         "lon": num(nm.get("lon")),
         "units_raw": nm.get("units") or "",
-        "dispatched": nm.get("received") or None,
+        "dispatched": dispatched,
     }
 
 
 def our_units_in(units_raw, codes):
     """Match the alert's units text against our unit codes.
-    Accepts 'E441', '441', 'Engine 441', 'ATV44' style tokens."""
+
+    Accepts exact codes ("E441", "ATV44") and bare numbers ("441", or "Engine 441").
+    Station tones like "STA44A" and other companies' units ("A855") never match.
+    """
     found = []
     by_digits = {}
     for c in codes:
         d = re.sub(r"\D", "", c)
         if d:
             by_digits.setdefault(d, []).append(c)
-    for token in re.split(r"[,/;]+", str(units_raw or "")):
-        t = token.strip().upper().replace(" ", "")
+    for token in re.split(r"[\s,/;]+", str(units_raw or "")):
+        t = token.strip().upper()
         if not t:
             continue
         match = None
         if t in codes:
             match = t
-        else:
-            d = re.sub(r"\D", "", t)
-            if d in by_digits and len(by_digits[d]) == 1:
-                match = by_digits[d][0]
-            elif d in by_digits:
-                prefix = re.sub(r"\d", "", t)
-                match = next((c for c in by_digits[d] if c.startswith(prefix[:1])), None)
+        elif t.isdigit() and len(by_digits.get(t, [])) == 1:
+            match = by_digits[t][0]
         if match and match not in found:
             found.append(match)
     return found
@@ -134,11 +143,11 @@ def handle(body):
 
     cid = db.execute(
         "INSERT INTO calls (a911_id, dispatched, code, description, box, address, city, lat, lon, "
-        "units_raw, our_units, check_text, check_json, raw, category_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "units_raw, our_units, check_text, check_json, raw, category_id, cad) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (a["a911_id"] or None, a["dispatched"], a["code"], a["description"], a["box"], a["address"],
          a["city"], a["lat"], a["lon"], a["units_raw"], json.dumps(alerted), text,
          json.dumps(check), json.dumps(body)[:200000],
-         category["id"] if category is not None else None)).lastrowid
+         category["id"] if category is not None else None, a["cad"])).lastrowid
     db.execute("INSERT INTO events (type, payload) VALUES ('call', ?)",
                (json.dumps({"call_id": cid, "units": alerted, "direct": check.get("direct")}),))
     if text:
