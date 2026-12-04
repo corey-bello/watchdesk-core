@@ -49,16 +49,15 @@ def quals_by_member():
 
 
 def people(member_ids=None, keep_riders_of=()):
-    """Person objects for the given members (default: everyone on duty and in station,
-    i.e. not riding a unit). keep_riders_of: units whose riders still count (a new call's own units)."""
+    """Person objects for the given members (default: everyone on duty and not entered on a
+    unit that's out). keep_riders_of is ignored (kept for old callers)."""
     db = get_db()
     if member_ids is None:
-        marks = ",".join("?" * len(keep_riders_of)) if keep_riders_of else "''"
-        rows = db.execute(
-            "SELECT m.* FROM members m JOIN on_duty d ON d.member_id = m.id WHERE m.active = 1 "
-            f"AND m.id NOT IN (SELECT member_id FROM assignments WHERE unit_code != '_station' AND unit_code NOT IN ({marks}))",
-            list(keep_riders_of)
-        ).fetchall()
+        from .crews import named_riders
+        named = named_riders(db)
+        rows = [r for r in db.execute(
+            "SELECT m.* FROM members m JOIN on_duty d ON d.member_id = m.id WHERE m.active = 1").fetchall()
+            if r["id"] not in named]
     else:
         ids = [int(i) for i in member_ids]
         if not ids:
@@ -110,6 +109,6 @@ def unit_status_map():
 
 
 def riding():
-    """{member_id: unit_code} for everyone committed to a unit that's out."""
-    return {r["member_id"]: r["unit_code"] for r in get_db().execute(
-        "SELECT member_id, unit_code FROM assignments WHERE unit_code != '_station'")}
+    """{member_id: unit_code} for people entered on a unit that's out."""
+    from .crews import named_riders
+    return named_riders(get_db())

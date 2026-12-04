@@ -84,7 +84,16 @@ button.unit{cursor:pointer}
 .bar{margin-top:12px;height:10px;background:var(--surface2);border-radius:5px;overflow:hidden}
 .bar div{height:10px;background:var(--violet)}
 .bar.over div{background:var(--red)}
-.ustat{display:flex;align-items:baseline;gap:18px;margin-top:12px}
+.ustat{display:flex;align-items:baseline;gap:18px;margin-top:12px;flex-wrap:wrap}
+.crew{font-weight:700;font-size:19px}.crew.full{color:var(--green)}.crew.short{color:#ff9f43}.crew.unk{color:var(--yellow)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 4px}
+.acts .lbl{color:var(--muted);font-size:14px;margin-right:2px}
+.acts .cnt{font:700 17px var(--mono);width:42px;height:40px;border-radius:6px;border:1px solid var(--divider);background:var(--surface2);color:#fff;cursor:pointer}
+.acts .cnt.need{border-color:var(--green)} .acts .cnt.on{background:var(--green);color:#000;border-color:var(--green)}
+.btn.sm{font-size:14px;padding:8px 12px}
+.waiting{margin-top:12px;font-size:20px;font-weight:700;color:var(--yellow)}
+.names{font-size:15px;color:var(--text2);margin:2px 0 0 4px}
+.tick{display:flex;gap:10px;align-items:center;font-size:18px;padding:6px 0}.tick input{width:22px;height:22px}
 .ustat .c{font-family:var(--mono);font-size:28px;font-weight:700;width:120px}
 .ustat .s{font-size:21px;font-weight:800;letter-spacing:.04em}
 .map{width:380px;height:340px;border-radius:8px;overflow:hidden;background:#15181c;flex:none}
@@ -167,7 +176,7 @@ function radioPill(){
 }
 
 function radioWarn(){
-  const r = data.radio; if(!r || r.state === 'ok') return '';
+  const r = data.radio; if(!r || r.state === 'ok' || r.state === 'off') return '';
   return `<div class="rwarn r-${r.state}">${esc(r.text)}</div>`;
 }
 
@@ -191,7 +200,7 @@ function strip(){
 }
 
 function personRow(p){
-  const name = data.can_edit ? `<button onclick="movePerson(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}</button>` : `<span class="n">${esc(p.name)}</span>`;
+  const name = data.can_edit && !KIOSK ? `<button onclick="personMenu(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}</button>` : `<span class="n">${esc(p.name)}</span>`;
   return `${name}<span class="r">${esc(p.roles)}</span><span class="t">${since(p.since)}</span>`;
 }
 
@@ -199,8 +208,9 @@ function normal(){
   const sb = data.standby.status;
   const head = sb === 'none' ? `In station · ${data.in_station.length}` :
     `Standby · ${data.in_station.length} <span style="color:${sb==='confirmed'?'var(--green)':'var(--yellow)'}">· crew ${sb}</span>`;
-  const riding = Object.entries(data.riding).map(([u, crew]) => `<div style="margin-top:8px"><span class="mono" style="font-size:17px;font-weight:700">On ${esc(u)}</span>
-     <div class="people" style="padding-left:16px;margin-top:8px">${crew.map(personRow).join('')}</div></div>`).join('');
+  const riding = data.runs.map(r => `<div style="margin-top:8px"><span class="mono" style="font-size:17px;font-weight:700">On ${esc(r.unit)}</span>
+     <span class="crew ${r.count==null?'unk':(r.short?'short':'full')}" style="font-size:15px">${esc(r.words)}</span>
+     <div class="people" style="padding-left:16px;margin-top:8px">${r.crew.map(personRow).join('')}</div></div>`).join('');
   const rec = data.recent.map(c => `<span class="when"><small>${fmtTime(c.when,{month:'short',day:'numeric'})}</small>${fmtTime(c.when,{hour:'2-digit',minute:'2-digit'})}</span>
       <span class="mono box">${esc(c.box||'')}</span><span style="font-weight:600">${esc(c.description.split(' - ').slice(1).join(' - ') || c.code)}</span>
       <span class="addr" style="color:var(--text2)">${esc(c.address||'')}</span><span>${responded(c)}</span>`).join('');
@@ -250,18 +260,45 @@ function responded(c){
   return '<span style="color:var(--muted)">Cancelled</span>';
 }
 
+const ME = () => data.me || {};
+function unitLine(c, u, compact){
+  const can = ME().can_report && !KIOSK;
+  const live = ['enroute','on_scene'].includes(u.status);
+  let line = `<div class="ustat"><span class="c">${esc(u.unit)}</span><span class="s w-${u.status}">${STATUS_WORD[u.status]||u.status.toUpperCase()}</span>`;
+  if(live) line += `<span class="crew ${u.count==null?'unk':(u.short?'short':'full')}">${esc(u.words)}</span>`;
+  line += `</div>`;
+  if(live && can){
+    const max = Math.max(5, (u.needed||0) + 1);
+    line += `<div class="acts"><span class="lbl">Crew on ${esc(u.unit)}:</span>${[...Array(max).keys()].map(i => i+1).map(n =>
+      `<button class="cnt ${u.count===n?'on':''} ${n===u.needed?'need':''}" onclick="setCount('${u.unit}', ${n})">${n}</button>`).join('')}
+      ${ME().on_duty && ME().riding !== u.unit ? `<button class="btn sm" onclick="imOn('${u.unit}')">I'm on ${esc(u.unit)}</button>` : ''}
+      ${u.status==='enroute' ? `<button class="btn sm" onclick="tapStatus(${c.id}, '${u.unit}', 'on_scene')">On scene</button>` : ''}
+      <button class="btn sm" onclick="unitBack('${u.unit}')">Back in station</button></div>`;
+  }
+  if(compact && u.crew && u.crew.length) line += `<div class="names">${u.crew.map(p => esc(p.name)).join(', ')}</div>`;
+  return line;
+}
+function waitingLine(c){
+  if(!c.waiting) return '';
+  const can = ME().can_report && !KIOSK;
+  const opts = c.options.length ? c.options.join(' or ') : 'a unit';
+  return `<div class="waiting">Waiting for ${esc(opts)} to go</div>` + (can && c.options.length ?
+    `<div class="acts"><span class="lbl">Radio missed it?</span>${c.options.map(u => `<button class="btn sm" onclick="tapStatus(${c.id}, '${u}', 'enroute')">${esc(u)} enroute</button>`).join('')}</div>` : '');
+}
 function callView(c, compact){
   const over = c.elapsed >= c.check_at;
   const pct = Math.min(100, Math.round(c.elapsed / c.check_at * 100));
-  const units = c.units.map(u => `<div class="ustat"><span class="c">${esc(u.unit)}</span><span class="s w-${u.status}">${STATUS_WORD[u.status]||u.status.toUpperCase()}</span></div>`
-    + (compact && u.crew.length ? `<div style="font-size:15px;color:var(--text2);margin:2px 0 0 108px">${u.crew.map(p => `<span class="${p.state==='assumed'?'assumed':''}">${esc(p.name)}</span>`).join(', ')}</div>` : '')).join('');
-  const who = c.units.filter(u => u.crew.length).map(u => `<div class="u w-${u.status}">${esc(u.unit)} · ${(STATUS_WORD[u.status]||'').toLowerCase()}</div>
-      ${u.crew.map(p => `${data.can_edit ? `<button onclick="movePerson(${p.id}, ${esc(JSON.stringify(p.name))})">` : '<div class="p">'}
-        <span class="${p.state==='assumed'?'assumed':''}">${esc(p.name)}</span><small>${esc(p.seat)}${p.state==='assumed'?' · assumed':''}</small>${data.can_edit?'</button>':'</div>'}`).join('')}
-      ${data.can_edit && u.crew.some(p=>p.state==='assumed') ? `<button style="justify-content:center;background:var(--surface2)" onclick="confirmCrew('${u.unit}')">Confirm ${esc(u.unit)} crew</button>` : ''}`).join('');
+  const out = c.units.filter(u => ['enroute','on_scene'].includes(u.status));
+  const rest = c.units.filter(u => !['enroute','on_scene'].includes(u.status) && !(c.waiting && u.status === 'alerted'));
+  const units = waitingLine(c) + out.concat(rest).map(u => unitLine(c, u, compact)).join('');
+  const who = out.map(u => `<div class="u w-${u.status}">${esc(u.unit)} · ${esc(u.words)}</div>
+      ${u.crew.map(p => personButton(p, `<small>on ${esc(u.unit)}</small>`)).join('')}
+      ${u.count != null && u.crew.length < u.count ? `<small style="color:var(--muted);padding:4px 0">+${u.count - u.crew.length} not named</small>` : ''}`).join('');
   const sb = data.standby.status;
-  const standby = `<div class="u" style="color:var(--muted)">Standby ${sb==='confirmed'?'<span style="color:var(--green)">· crew confirmed</span>':sb==='pending'?'<span style="color:var(--yellow)">· crew pending</span>':''}</div>
-      ${data.in_station.map(p => data.can_edit ? `<button onclick="movePerson(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}<small>${esc(p.roles)}</small></button>` : `<div class="p">${esc(p.name)}<small>${esc(p.roles)}</small></div>`).join('') || '<small style="color:var(--muted)">Nobody</small>'}
+  const canRoster = ME().can_report && !KIOSK && data.runs.length && data.in_station.length;
+  const standby = `<div class="u" style="color:var(--muted)">${sb==='none'?'In station':'Standby'} ${sb==='confirmed'?'<span style="color:var(--green)">· crew confirmed</span>':sb==='pending'?'<span style="color:var(--yellow)">· crew pending</span>':''}</div>
+      ${data.in_station.map(p => personButton(p, `<small>${esc(p.roles)}</small>`)).join('') || '<small style="color:var(--muted)">Nobody</small>'}
+      ${canRoster ? '<button style="justify-content:center;background:var(--surface2)" onclick="rosterDialog()">Confirm who\'s still in station</button>' : ''}
       ${sb==='pending' && data.can_edit ? '<button style="justify-content:center;background:var(--surface2)" onclick="confirmStandby()">Confirm standby crew</button>' : ''}`;
   const title = c.description.split(' - ').slice(1).join(' · ') || c.code;
   return `<div class="call"><div style="display:flex;flex-direction:column;min-width:0">
@@ -274,9 +311,12 @@ function callView(c, compact){
       <div style="margin-top:auto;padding:14px 0;font-size:18px;color:var(--text2);white-space:pre-line">${esc((c.check_text||'').split('\n')[0])}</div>
       ${c.lat && c.lon ? `<a class="btn" style="align-self:flex-start;margin-bottom:12px" target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}">Open in Maps ›</a>` : ''}
     </div>
-    ${compact ? '' : `<div class="who" style="min-width:0"><div style="font-size:21px;font-weight:700">Who's riding</div>${who}${standby}
+    ${compact ? '' : `<div class="who" style="min-width:0"><div style="font-size:21px;font-weight:700">Who's out</div>${who || '<small style="color:var(--muted)">No unit out yet</small>'}${standby}
       <div class="second ${data.band.color}" style="background:var(--${data.band.color})"><b>IF A SECOND CALL COMES IN</b><div>${esc(data.band.text.split(' · ')[0])} · ${data.in_station.length} in station</div></div></div>`}
   </div>`;
+}
+function personButton(p, small){
+  return data.can_edit && !KIOSK ? `<button onclick="personMenu(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}${small}</button>` : `<div class="p">${esc(p.name)}${small}</div>`;
 }
 
 function callMode(){
@@ -328,18 +368,46 @@ function tick(){
   document.querySelectorAll('.timer').forEach(el => { el.textContent = mmss(Math.max(0, Math.floor(now - Number(el.dataset.t0)))); });
 }
 
-function movePerson(id, name){
+function personMenu(id, name){
   const d = document.getElementById('move');
-  document.getElementById('moveTitle').textContent = 'Move ' + name;
-  const outs = Object.keys(data.riding).concat(data.calls.flatMap(c => c.units.filter(u=>['alerted','enroute','on_scene'].includes(u.status)).map(u=>u.unit)));
-  const opts = [...new Set(outs)];
-  document.getElementById('moveBtns').innerHTML = opts.map(u => `<button class="btn" onclick="doMove(${id}, '${u}')">Riding ${u}</button>`).join('')
-    + `<button class="btn" onclick="doMove(${id}, null)">In station / standby</button>`
+  document.getElementById('moveTitle').textContent = name;
+  const onUnit = Object.entries(data.riding).find(([u, crew]) => crew.some(p => p.id === id));
+  document.getElementById('moveBtns').innerHTML = data.runs.filter(r => !onUnit || onUnit[0] !== r.unit).map(r =>
+      `<button class="btn" onclick="putOn(${id}, '${r.unit}')">On ${esc(r.unit)}</button>`).join('')
+    + (onUnit ? `<button class="btn" onclick="takeOff(${id}, '${onUnit[0]}')">Not on ${esc(onUnit[0])} (in station)</button>` : '')
     + (data.clock && data.clock.others ? `<button class="btn" style="color:var(--red)" onclick="clockOther(${id}, 'out')">Clock out</button>` : '');
   d.showModal();
 }
-async function doMove(id, unit){ document.getElementById('move').close(); await api('/api/crew/move', {member_id:id, unit}); load(); }
-async function confirmCrew(unit){ await api('/api/crew/confirm', {unit}); load(); }
+async function post(path, body){
+  try { const r = await api(path, body); if(r && r.ok === false && r.detail) alertBox(r.detail); }
+  catch(e){ alertBox('Not saved (' + e.message + ').'); }
+  load();
+}
+function closeMove(){ document.getElementById('move').close(); }
+async function putOn(id, unit){ closeMove(); post('/api/run/rider', {unit, member_id: id}); }
+async function takeOff(id, unit){ closeMove(); post('/api/run/rider', {unit, member_id: id, remove: true}); }
+async function imOn(unit){ post('/api/run/rider', {unit}); }
+async function setCount(unit, count){ post('/api/run/count', {unit, count}); }
+async function tapStatus(call_id, unit, status){ post('/api/run/enroute', {call_id, unit, status}); }
+async function unitBack(unit){
+  const d = document.getElementById('move');
+  document.getElementById('moveTitle').textContent = `${unit} back in station?`;
+  document.getElementById('moveBtns').innerHTML = `<button class="btn" onclick="closeMove(); post('/api/run/back', {unit: '${unit}'})">Yes, ${esc(unit)} is back</button>`;
+  d.showModal();
+}
+function rosterDialog(){
+  const d = document.getElementById('move');
+  document.getElementById('moveTitle').textContent = 'Who is still in station?';
+  const one = data.runs.length === 1 ? data.runs[0].unit : null;
+  document.getElementById('moveBtns').innerHTML = `<small style="color:var(--muted)">Untick anyone who left${one ? ` (they'll be recorded on ${esc(one)})` : ''}.</small>`
+    + data.in_station.map(p => `<label class="tick"><input type="checkbox" value="${p.id}" checked> ${esc(p.name)}</label>`).join('')
+    + `<button class="btn" onclick="sendRoster()">Save</button>`;
+  d.showModal();
+}
+function sendRoster(){
+  const present = [...document.querySelectorAll('#moveBtns input:checked')].map(i => +i.value);
+  closeMove(); post('/api/standby/roster', {present});
+}
 async function confirmStandby(){ await api('/api/standby/confirm', {}); load(); }
 async function dismissCall(id){ await api('/api/calls/'+id+'/dismiss', {}); load(); }
 async function toggleDuty(code, duty){

@@ -36,16 +36,16 @@
     <td><a href="{{ url_for('history.call', call_id=c.id) }}"><b>{{ c.code }}</b></a><div class="muted small">{{ c.category or '' }}{{ ' · ' if c.category and c.box }}{{ c.box or '' }}</div></td>
     <td class="h-addr">{{ c.address or '' }}<div class="muted small">{{ c.city or '' }}</div></td>
     <td>{% for x in r.units %}{{ oc(x) }} {% endfor %}</td>
-    <td class="small">{% for x in r.units if x.riders %}<div><span class="mono">{{ x.unit }}</span>: {% for p in x.riders %}<span class="{{ 'assumed' if p.state != 'confirmed' }}">{{ p.name }}</span>{{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}</td>
+    <td class="small" data-l="Crew">{% for x in r.units if x.riders or x.crew %}<div><span class="mono">{{ x.unit }}</span>: {{ x.crew }}{% if x.riders %} · {% for p in x.riders %}{{ p.name }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</div>{% endfor %}</td>
   </tr>{% endfor %}</tbody>
 </table></div>
 
 {% if per_member %}
 <h2>Members (calls ridden)</h2>
-<p class="muted small">Counts units that went (responded or cxl enroute). Italic crew on a call = the system's pick, not yet confirmed by an officer.</p>
+<p class="muted small">Counts units that went (responded or cxl enroute), only for people someone actually entered on the unit.</p>
 <div class="tablewrap"><table>
-  <thead><tr><th>Member</th><th>LOSAP</th><th>Calls</th><th>Confirmed</th></tr></thead>
-  <tbody>{% for m in per_member %}<tr><td>{{ m.name }}</td><td class="mono">{{ m.losap }}</td><td><b>{{ m.calls }}</b></td><td>{{ m.confirmed }}</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>Member</th><th>LOSAP</th><th>Calls</th></tr></thead>
+  <tbody>{% for m in per_member %}<tr><td>{{ m.name }}</td><td class="mono">{{ m.losap }}</td><td><b>{{ m.calls }}</b></td></tr>{% endfor %}</tbody>
 </table></div>
 {% endif %}
 {% endif %}

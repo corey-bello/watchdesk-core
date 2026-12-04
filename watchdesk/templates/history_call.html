@@ -15,11 +15,11 @@
   </div>
   {% if x.override %}<p class="small">✎ Corrected by {{ x.by }}{% if x.computed %} (system said {{ outcomes.get(x.computed, x.computed) }}){% endif %}{% if x.note %}: “{{ x.note }}”{% endif %}</p>{% endif %}
 
-  <div class="small" style="margin:10px 0"><b>Crew:</b>
+  {% if x.crew %}<div class="small" style="margin-top:8px"><b>Crew count:</b> {{ x.crew }}{% if x.crew_by %} <span class="muted">(from {{ x.crew_by }})</span>{% endif %}</div>{% endif %}
+  <div class="small" style="margin:10px 0"><b>Names:</b>
     {% for p in x.riders %}<span class="rider {{ 'assumed' if p.state != 'confirmed' }}">{{ p.name }}{% if p.seat %} <span class="muted">({{ p.seat }})</span>{% endif %}
       {% if role_at_least('officer') %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="unit" value="{{ x.unit }}"><input type="hidden" name="member_id" value="{{ p.id }}"><button class="link" name="action" value="rider_remove" title="Remove">✕</button></form>{% endif %}</span>{{ ' ' }}
-    {% else %}<span class="muted">nobody recorded</span>{% endfor %}
-    {% if x.riders and x.riders|selectattr('state', 'ne', 'confirmed')|list %}<span class="muted">(italic = system's pick)</span>{% endif %}
+    {% else %}<span class="muted">not entered</span>{% endfor %}
   </div>
 
   {% if role_at_least('officer') %}
@@ -35,7 +35,6 @@
       <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="unit" value="{{ x.unit }}">
       <select name="member_id" style="width:auto">{% for id, name in members %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
       <button name="action" value="rider_add">Add rider</button>
-      {% if x.riders|selectattr('state', 'ne', 'confirmed')|list %}<button name="action" value="riders_confirm">Confirm crew</button>{% endif %}
     </form>
   </div>
   {% endif %}

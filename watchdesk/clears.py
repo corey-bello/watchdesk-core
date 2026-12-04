@@ -130,6 +130,16 @@ def handle(text):
                (json.dumps({"unit": unit, "call_id": call["id"] if call else None, "enroute": p["e"]}),))
     if call:
         recompute(call["id"])
+    from . import crews
+    run = crews.run_for(db, unit)
+    if run is None and went(p["e"]) and call is not None and \
+            not db.execute("SELECT 1 FROM unit_runs WHERE call_id = ? AND unit = ?", (call["id"], unit)).fetchone():
+        # It went but neither the radio nor a tap caught it: record the run (closed) so History has it.
+        db.execute("INSERT INTO unit_runs (call_id, unit, status, source, needed, ended_at, end_reason) "
+                   "VALUES (?,?, 'enroute', 'clear email', ?, datetime('now'), 'clear email')",
+                   (call["id"], unit, crews.needed_for(db, unit, call)))
+    elif run is not None:
+        db.execute("UPDATE unit_runs SET ended_at = datetime('now'), end_reason = 'clear email' WHERE id = ?", (run["id"],))
     row = db.execute("SELECT * FROM unit_clears WHERE id = ?", (cid,)).fetchone()
     where = ""
     if call:

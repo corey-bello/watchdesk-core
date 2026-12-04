@@ -188,11 +188,11 @@ def test_active911_copy(client, monkeypatch):
         "address": "2029 MONKTON RD", "city": "MONKTON", "units": "E441,SU448,MD45",
         "lat": "39.6", "lon": "-76.6", "received": "2026-12-03T19:50:12Z"}}}
     r = client.post("/api/in/active911", json=alert, headers=H).get_json()
-    # 2 people: E441 needs crew, SU448 can go
-    assert "direct with SU448" in r["posted"]
+    # 2 people: one of E441 / SU448 can go -> direct, no unit named
+    assert r["posted"].startswith("🟢 Hereford's Direct")
     assert client.post("/api/in/active911", json=alert, headers=H).get_json()["new"] is False
     import time; time.sleep(0.2)
-    assert any("direct with SU448" in t for t in sent)
+    assert any(t.startswith("🟢 Hereford's Direct") for t in sent)
     page = client.get("/calls").get_data(as_text=True)
     assert "TRBRD" in page and "E441, SU448" in page
 
@@ -220,6 +220,7 @@ def _setup_calls(client, monkeypatch):
             d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
             d.execute("UPDATE calls SET received_at = datetime('now', '-2 days')")
             d.execute("DELETE FROM assignments")
+            d.execute("UPDATE unit_runs SET ended_at = datetime('now') WHERE ended_at IS NULL")
             d.commit()
             d.close()
         client.post("/api/in/roster", json={"roster": [{"id": f} for f in fobs]}, headers=H)
@@ -233,13 +234,13 @@ def test_categories_rules(client, monkeypatch):
     two = ["K1", "K3"]          # driver (E441,S442,B443,SU448,ATV44) + 1 FF/EMT
     four = ["K1", "K3", "K4", "K5"]
     # Medical: any unit with 2
-    assert "direct with E441 · crew of 2" in call("TRBRD - TROUBLE BREATHING", "E441", two)
+    assert "Hereford's Direct" in call("TRBRD - TROUBLE BREATHING", "E441", two)
     # Cardiac arrest: SU448 needs 4; with 2 nobody is direct
     assert "received" in call("CARREST - CARDIAC ARREST", "E441", two)
     # with 4: E441 standard crew is driver + 3 FF -> E441 first
-    assert "direct with E441" in call("CARREST - CARDIAC ARREST", "E441", four)
+    assert "Hereford's Direct" in call("CARREST - CARDIAC ARREST", "E441", four)
     # Brush with only B443 requested: direct on B443 with 2
-    assert "direct with B443" in call("BRUSHS - BRUSH FIRE", "B443", two)
+    assert "Hereford's Direct" in call("BRUSHS - BRUSH FIRE", "B443", two)
     # Brush with E441 alerted and 2 people: B443 is not a stand-in -> received
     assert "received" in call("BRUSHS - BRUSH FIRE", "E441", two)
     # Unknown code -> Default -> listed as unassigned
@@ -292,7 +293,7 @@ def test_su448_takes_e441_call(client, monkeypatch):
     page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
     H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
     posted = call("TRBRD - TROUBLE BREATHING", "E441", ["K1", "K3"])
-    assert "direct with E441" in posted   # medical: E441 with 2 is fine too
+    assert "Hereford's Direct" in posted   # medical: E441 or SU448 with 2
 
     def clear(unit, e, c):
         a = "17:08:00" if e != "00:00:00" else "00:00:00"
@@ -413,9 +414,10 @@ def test_second_call_uses_people_left(client, monkeypatch):
     H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
     four = ["K1", "K3", "K4", "K5"]
     # Call 1: structure fire, E441 with driver + 3 -> direct; the crew is reserved.
-    assert "direct with E441" in call("SFRESD - STRUC FIRE", "E441", four)
+    assert "Hereford's Direct" in call("SFRESD - STRUC FIRE", "E441", four)
     st = client.get("/api/staffing").get_json()
-    assert st["in_station"] == 0 and st["band"]["color"] == "red"
+    # Nobody has left yet (4 in station) but all 4 are held for the structure fire.
+    assert st["in_station"] == 4 and st["band"]["color"] == "red" and st["band"]["text"] == "Nobody left in station"
     import time; time.sleep(0.2)
     assert any("Standby crew pending" in t for t in sent)
     # Call 2 while E441 is out: S442 has nobody left -> received, not direct.
@@ -426,7 +428,7 @@ def test_second_call_uses_people_left(client, monkeypatch):
             "c 17:40:00 title SFRESD")
     client.post("/api/in/cleartimes", json={"body": body}, headers=H)
     time.sleep(0.2)
-    # S442's call still holds the reserved crew until its own clear (assumed crew for S442: driver + 1).
+    # S442's call still holds a crew until its own clear (nobody went yet).
     body2 = body.replace("unit E441", "unit S442").replace("e 17:01:00 a 17:08:00", "e 00:00:00 a 00:00:00")
     client.post("/api/in/cleartimes", json={"body": body2}, headers=H)
     time.sleep(0.2)
@@ -459,36 +461,44 @@ def test_live_screen_and_actions(client, monkeypatch):
     monkeypatch.setattr(n, "_post", lambda bot, text: sent.append(text) or 202)
     client.post("/manage/integrations", data={"csrf": tok, "groupme_enabled": "1",
         "groupme_staffing_bot": "S", "groupme_incident_bot": "I", "action": "save"})
-    # Normal screen
-    client.post("/api/in/roster", json={"roster": [{"id": "K1"}, {"id": "K3"}, {"id": "K4"}, {"id": "K5"}]},
-                headers={"Authorization": "Bearer x"})
     assert client.get("/live").status_code == 200
-    # Kiosk link works without login
     page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new", "scope": "kiosk"}).get_data(as_text=True)
     k = re.search(r'live\?k=(wd_[A-Za-z0-9_\-]+)', page).group(1)
-    # Call mode
+    # Call mode: waiting for a unit to go, nobody assumed on anything
     call("SFRESD - STRUC FIRE", "E441", ["K1", "K3", "K4", "K5"])
     d = client.get("/api/live").get_json()
-    assert len(d["calls"]) == 1 and d["calls"][0]["units"][0]["unit"] == "E441"
-    assert len(d["riding"]["E441"]) == 4 and d["can_edit"] is True
-    # Officer moves one rider back to station -> confirmed, stays in station
-    mid = d["riding"]["E441"][0]["id"]
-    assert client.post("/api/crew/move", json={"member_id": mid, "unit": None}, headers={"X-CSRF": tok}).status_code == 200
-    d = client.get("/api/live").get_json()
-    assert mid in [p["id"] for p in d["in_station"]] and len(d["riding"]["E441"]) == 3
-    # Kiosk view (no login)
-    client.post("/logout", data={"csrf": tok})
-    assert client.get("/api/live").status_code == 401
-    d = client.get(f"/api/live?k={k}").get_json()
-    assert d["can_edit"] is False and len(d["calls"]) == 1
-    # Response check fires once after 3:00
+    c = d["calls"][0]
+    assert len(d["calls"]) == 1 and c["waiting"] and c["options"] == ["E441"] and d["riding"] == {}
+    assert len(d["in_station"]) == 4 and d["me"]["can_report"] is True   # officer
+    # Response check fires once after 3:00 while nothing went
     import time
     from watchdesk.calls import response_checks
     with client.application.app_context():
         assert response_checks(now=time.time() + 200) == 1
         assert response_checks(now=time.time() + 210) == 0
+    # The radio missed it: tap "E441 enroute", then the crew count
+    H = {"X-CSRF": tok}
+    assert client.post("/api/run/enroute", json={"unit": "E441", "call_id": c["id"]}, headers=H).get_json()["ok"]
+    d = client.get("/api/live").get_json()
+    run = d["calls"][0]["units"][0]
+    assert run["unit"] == "E441" and run["status"] == "enroute" and run["count"] is None and run["needed"] == 4
+    r = client.post("/api/run/count", json={"unit": "E441", "count": 3}, headers=H).get_json()
+    assert r["ok"] and "short with 3 (needs 4)" in r["detail"]
+    r = client.post("/api/run/count", json={"unit": "E441", "count": 4}, headers=H).get_json()
+    assert "now full with 4" in r["detail"]
     time.sleep(0.2)
-    assert any("Response check · E441 not enroute" in t for t in sent)
+    assert any("E441 enroute" in t and "crew count?" in t for t in sent)
+    assert any("E441 enroute · short with 3 (needs 4)" in t for t in sent)
+    # Officer puts a named rider on E441 -> leaves the in-station list
+    mid = d["in_station"][0]["id"]
+    assert client.post("/api/run/rider", json={"unit": "E441", "member_id": mid}, headers=H).get_json()["ok"]
+    d = client.get("/api/live").get_json()
+    assert [p["id"] for p in d["riding"]["E441"]] == [mid] and mid not in [p["id"] for p in d["in_station"]]
+    # Kiosk view: read-only
+    client.post("/logout", data={"csrf": tok})
+    assert client.get("/api/live").status_code == 401
+    d = client.get(f"/api/live?k={k}").get_json()
+    assert d["can_edit"] is False and len(d["calls"]) == 1 and d["me"]["can_report"] is False
 
 
 def test_test_call_button(client, monkeypatch):
@@ -537,13 +547,18 @@ def test_history_riders_overrides_csv(client, monkeypatch):
     import os
     d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
     cid = d.execute("SELECT id FROM calls ORDER BY id DESC").fetchone()["id"]
-    riders = d.execute("SELECT * FROM call_riders WHERE call_id = ?", (cid,)).fetchall()
-    assert len(riders) == 2 and {r["unit"] for r in riders} == {"E441"}   # crew snapshot while out
+    assert d.execute("SELECT COUNT(*) n FROM call_riders WHERE call_id = ?", (cid,)).fetchone()["n"] == 0  # nobody assumed
+    ryan = d.execute("SELECT id FROM members WHERE losap = '1001'").fetchone()["id"]
+    greg = d.execute("SELECT id FROM members WHERE losap = '1002'").fetchone()["id"]
     d.close()
+    X = {"X-CSRF": tok}
+    client.post("/api/run/enroute", json={"unit": "E441", "call_id": cid}, headers=X)
+    client.post("/api/run/rider", json={"unit": "E441", "member_id": ryan}, headers=X)
+    client.post("/api/run/rider", json={"unit": "E441", "member_id": greg}, headers=X)
     body = "CodeMessaging message: unit E441 d 17:00:00 e 17:01:00 a 17:08:00 t 00:00:00 h 00:00:00 c 17:30:00 title X"
     client.post("/api/in/cleartimes", json={"body": body}, headers=H)
     page = client.get("/history").get_data(as_text=True)
-    assert "E441 · Responded" in page and "Ryan Campion" in page and "100%" in page
+    assert "E441 · Responded" in page and "Ryan Campion" in page and "100%" in page and "full with 2" in page
     # Riders stay after the unit is back
     d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
     assert d.execute("SELECT COUNT(*) n FROM call_riders WHERE call_id = ?", (cid,)).fetchone()["n"] == 2
@@ -553,22 +568,15 @@ def test_history_riders_overrides_csv(client, monkeypatch):
                                           "override": "no_response", "note": "wrong clear"})
     p = client.get(f"/history/{cid}").get_data(as_text=True)
     assert "No response" in p and "wrong clear" in p and "system said Responded" in p
-    assert "0%" in client.get("/history").get_data(as_text=True)
-    # Back to computed
     client.post(f"/history/{cid}", data={"csrf": tok, "unit": "E441", "action": "outcome", "override": ""})
-    assert "E441 · Responded" in client.get("/history").get_data(as_text=True)
-    # Crew edits are kept, not overwritten by live crews
+    client.post(f"/history/{cid}", data={"csrf": tok, "unit": "E441", "action": "rider_remove", "member_id": ryan})
     d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
-    mid = d.execute("SELECT id FROM members WHERE losap = '1001'").fetchone()["id"]
+    left = d.execute("SELECT member_id FROM call_riders WHERE call_id = ?", (cid,)).fetchall()
     d.close()
-    client.post(f"/history/{cid}", data={"csrf": tok, "unit": "E441", "action": "rider_remove", "member_id": mid})
-    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
-    left = d.execute("SELECT member_id, source FROM call_riders WHERE call_id = ?", (cid,)).fetchall()
-    d.close()
-    assert len(left) == 1 and left[0]["member_id"] != mid and left[0]["source"] == "history"
+    assert [r["member_id"] for r in left] == [greg]
     csv_text = client.get("/history.csv").get_data(as_text=True)
     assert csv_text.startswith("date,time,cad") and "E441,Responded" in csv_text
-    # Unit with no clear can be set from History
+    # A call where a unit went but nobody entered a crew
     call("TRBRD - TROUBLE BREATHING", "S442", ["K1", "K3"])
     d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
     cid2 = d.execute("SELECT id FROM calls ORDER BY id DESC").fetchone()["id"]
@@ -577,20 +585,64 @@ def test_history_riders_overrides_csv(client, monkeypatch):
     assert "S442 · Cancelled" in client.get("/history").get_data(as_text=True)
 
 
-def test_crew_not_moved_to_other_unit_on_same_call(client, monkeypatch):
+def test_no_assumptions_standin_reassign_roster(client, monkeypatch):
+    sent = []
     tok, call = _setup_calls(client, monkeypatch)
+    import watchdesk.notify as n
+    monkeypatch.setattr(n, "_post", lambda bot, text: sent.append(text) or 202)
+    client.post("/manage/integrations", data={"csrf": tok, "groupme_enabled": "1",
+        "groupme_staffing_bot": "S", "groupme_incident_bot": "I", "action": "save"})
     page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
     H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
-    call("TRBRD - TROUBLE BREATHING", "E441 S442", ["K1", "K3"])
-    body = "CodeMessaging message: unit E441 d 17:00:00 e 17:01:00 a 17:08:00 t 00:00:00 h 00:00:00 c 17:30:00 title X"
-    client.post("/api/in/cleartimes", json={"body": body}, headers=H)
+    X = {"X-CSRF": tok}
+    four = ["K1", "K3", "K4", "K5"]
+    # Medical paged to E441 only: E441 or SU448 (stand-in) can take it -> direct, nothing assumed
+    assert "Hereford's Direct" in call("TRBRD - TROUBLE BREATHING", "E441", four)
     from watchdesk.db import connect
-    import os
-    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
-    units = {r["unit"] for r in d.execute("SELECT unit FROM call_riders")}
-    on_s442 = d.execute("SELECT COUNT(*) n FROM assignments WHERE unit_code = 'S442'").fetchone()["n"]
-    d.close()
-    assert units == {"E441"} and on_s442 == 0
+    import os, time
+    path = os.path.join(client.application.config["DATA_DIR"], "watchdesk.db")
+    d = connect(path); cid = d.execute("SELECT id FROM calls ORDER BY id DESC").fetchone()["id"]; d.close()
+    live = client.get("/api/live").get_json()
+    assert set(live["calls"][0]["options"]) >= {"E441", "SU448"} and live["riding"] == {}
+    # The radio hears SU448 enroute with no call id: matched to this call (it can stand in)
+    from watchdesk import radio
+    with client.application.app_context():
+        radio.apply([{"unit": "SU448", "status": "clear", "updated_at": "1"}], announce=False)
+        radio.apply([{"unit": "SU448", "status": "enroute", "updated_at": "2"}])
+    live = client.get("/api/live").get_json()
+    u = {x["unit"]: x for x in live["calls"][0]["units"]}
+    assert u["SU448"]["status"] == "enroute" and u["SU448"]["needed"] == 2
+    # Crew count 2 -> full for a medical; standby: 2 left can staff a unit
+    client.post("/api/run/count", json={"unit": "SU448", "count": 2}, headers=X)
+    time.sleep(0.2)
+    assert any("SU448 enroute · full with 2" in t for t in sent)
+    st = client.get("/api/staffing").get_json()
+    assert st["band"]["text"].endswith("2 out on SU448")
+    # SU448 is picked up for a cardiac arrest (needs 4) -> short with 2, needs 2 more
+    call("CARREST - CARDIAC ARREST", "SU448", four, keep_previous=True)
+    time.sleep(0.2)
+    assert any("SU448 now on CARREST · short with 2 · needs 2 more" in t for t in sent), sent[-3:]
+    # A self-reported count can't override an officer's; an officer can correct anything
+    with client.application.app_context():
+        from watchdesk import crews
+        ok, _t = crews.set_count("SU448", 3, "radio", "radio")
+    assert ok is False
+    # Reverse: confirm who's still in station -> everyone else is SU448's crew
+    live = client.get("/api/live").get_json()
+    present = [p["id"] for p in live["in_station"]][:2]
+    r = client.post("/api/standby/roster", json={"present": present}, headers=X).get_json()
+    assert "SU448: 2 on board" in r["detail"]
+    live = client.get("/api/live").get_json()
+    assert len(live["riding"]["SU448"]) == 2 and sorted(p["id"] for p in live["in_station"]) == sorted(present)
+    # Back in station by tap -> all units available
+    assert client.post("/api/run/back", json={"unit": "SU448"}, headers=X).get_json()["ok"]
+    d = connect(path)
+    d.execute("INSERT INTO unit_clears (call_id, unit, raw) SELECT id, 'E441', '' FROM calls")
+    d.commit(); d.close()
+    with client.application.app_context():
+        crews.recompute()
+    time.sleep(0.2)
+    assert any("All Hereford units available" in t for t in sent)
 
 
 def test_phone_app_and_push(client, monkeypatch):

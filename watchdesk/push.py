@@ -15,6 +15,7 @@ KINDS = [
     ("dispatch", "New call (Hereford direct / received)", True),
     ("response_check", "Response check (unit not enroute at 3:00)", True),
     ("standby", "Standby crew pending / confirmed / all units available", True),
+    ("crew", "Unit crew: full / short with N / upgrade needed / count not reported", True),
     ("enroute", "Unit enroute / on scene", False),
     ("clear", "Unit cleared", False),
     ("staffing_change", "Station staffing band changes", False),
@@ -23,11 +24,11 @@ KINDS = [
     ("watchdog", "Server watchdog: a service on the server is down / back up", False),
 ]
 TITLES = {
-    "dispatch": "Call", "response_check": "Response check", "standby": "Standby",
+    "dispatch": "Call", "response_check": "Response check", "crew": "Crew", "standby": "Standby",
     "enroute": "Unit status", "clear": "Clear", "staffing_change": "Staffing",
     "unit_duty": "Units", "system": "System", "watchdog": "Server", "test": "Test", "test_incident": "Test",
 }
-URGENT = {"dispatch", "response_check", "standby", "system", "watchdog"}
+URGENT = {"dispatch", "response_check", "standby", "system", "watchdog", "crew"}
 
 
 def _b64(raw):

@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 
 from . import repo
+from .crews import crew_words
 from .auth import actor, login_required
 from .db import audit, get_db
 
@@ -86,9 +87,11 @@ def collect(lo, hi, unit="", outcome="", include_tests=False, call_id=None):
         for r in db.execute("SELECT cr.*, m.first, m.last, m.rank_id, m.losap FROM call_riders cr "
                             "JOIN members m ON m.id = cr.member_id WHERE cr.call_id = ? ORDER BY cr.unit, cr.seat", (c["id"],)):
             riders.setdefault(r["unit"], []).append(r)
+        runs = {r["unit"]: r for r in db.execute("SELECT * FROM unit_runs WHERE call_id = ? ORDER BY id", (c["id"],))}
         units = []
-        for u in alerted + [x for x in clears if x not in alerted]:
+        for u in alerted + [x for x in clears if x not in alerted] + [x for x in runs if x not in alerted and x not in clears]:
             cl = clears.get(u)
+            run = runs.get(u)
             units.append({
                 "unit": u,
                 "alerted": u in alerted,
@@ -98,6 +101,9 @@ def collect(lo, hi, unit="", outcome="", include_tests=False, call_id=None):
                 "note": cl["override_note"] if cl else "",
                 "by": cl["override_by"] if cl else "",
                 "times": {k: (cl[k] if cl else None) for k in ("dispatched", "enroute", "arrived", "cleared")},
+                "went": run is not None,
+                "crew": crew_words(run["crew_count"], run["needed"]) if run is not None else "",
+                "crew_by": (run["count_by"] if run is not None else "") or "",
                 "riders": [{"id": r["member_id"], "name": repo.display_name(r, ranks), "losap": r["losap"] or "",
                             "seat": r["seat"], "state": r["state"], "source": r["source"]} for r in riders.get(u, [])],
             })
@@ -163,7 +169,7 @@ def export():
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["date", "time", "cad", "box", "code", "category", "address", "city", "unit",
-                "outcome", "corrected_by", "note", "dispatched", "enroute", "arrived", "cleared", "riders", "rider_losap"])
+                "outcome", "corrected_by", "note", "dispatched", "enroute", "arrived", "cleared", "crew", "riders", "rider_losap"])
     for row in rows:
         c = row["call"]
         for x in row["units"]:
@@ -171,7 +177,7 @@ def export():
                         c["cad"] or "", c["box"] or "", c["code"], c["category"] or "", c["address"] or "", c["city"] or "",
                         x["unit"], x["label"], x["by"], x["note"],
                         *(x["times"][k] or "" for k in ("dispatched", "enroute", "arrived", "cleared")),
-                        "; ".join(r["name"] for r in x["riders"]), "; ".join(r["losap"] for r in x["riders"])])
+                        x["crew"], "; ".join(r["name"] for r in x["riders"]), "; ".join(r["losap"] for r in x["riders"])])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=calls_{start}_{end}.csv"})
 

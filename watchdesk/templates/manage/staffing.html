@@ -22,13 +22,14 @@
   {% if riding %}
   <h2>Out on calls</h2>
   <div class="strip">
-    {% for unit, crew in riding.items() %}
-    <div><b>{{ unit }}</b>
-      {% for seat, name, st in crew %}<div class="small" style="{{ 'color:var(--muted);font-style:italic' if st == 'assumed' }}">{{ name }} <span class="muted">· {{ seat }}</span></div>{% endfor %}
+    {% for unit, r in riding.items() %}
+    <div><b>{{ unit }}</b> <span class="small muted">{{ r.status|replace('_', ' ') }}</span>
+      <div class="small">{{ r.words }}</div>
+      {% for name in r.names %}<div class="small">{{ name }}</div>{% endfor %}
     </div>
     {% endfor %}
   </div>
-  <p class="muted small" style="margin-top:6px">Italic = assumed by the system until an officer confirms or the unit clears.</p>
+  <p class="muted small" style="margin-top:6px">Crew counts and names come from people (anyone clocked in, officers any time) on the station screen or phone. Nobody is assumed.</p>
   {% endif %}
 
   <h2>{% if standby.status != 'none' %}Standby{% if standby.status == 'confirmed' %} <span class="s-staffed">· crew confirmed</span>{% else %} <span style="color:var(--yellow)">· crew pending</span>{% endif %}{% else %}In station{% endif %} · {{ in_station|length }}</h2>

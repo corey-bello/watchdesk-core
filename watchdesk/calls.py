@@ -1,9 +1,4 @@
-"""Active911 alerts in, dispatch check out.
-
-For now every call uses the Default rule: the units actually alerted, each
-with its standard crew, checked against who's in station. Call categories
-(crew per call type, substitute units) plug in here next.
-"""
+"""Active911 alerts in, dispatch check out (message 1; the math lives in crews.py)."""
 import json
 import re
 
@@ -90,31 +85,10 @@ def our_units_in(units_raw, codes):
     return found
 
 
-def dispatch_check(alerted, units, people, short_name, category=None):
-    """Walk the category's plan; the first unit that can be staffed makes us direct."""
-    from . import categories
-    results = []
-    for unit, size, why in categories.plan(category, alerted, units):
-        state = unit.out or (unit_state(unit, people) if unit.in_service else "off_duty")
-        results.append({"unit": unit.code, "state": state, "crew_size": size, "why": why})
-        if state == "staffed":
-            crew = assign([unit], people)[unit.code]
-            text = f"🟢 {short_name} direct with {unit.code}"
-            if why == "substitute":
-                text += " (in place of " + ", ".join(alerted) + ")"
-            if size:
-                text += f" · crew of {size}"
-            short = [STATE_WAIT.get(r["state"], "{u}").format(u=r["unit"]) for r in results[:-1]
-                     if r["why"] == "alerted"]
-            if short:
-                text += " · still waiting on " + ", ".join(short)
-            return {"direct": unit.code, "results": results,
-                    "crew": [(seat, p.name) for seat, p in crew]}, text
-    waits = [STATE_WAIT.get(r["state"], "{u}").format(u=r["unit"]) for r in results if r["why"] == "alerted"]
-    text = f"🟡 {short_name} received"
-    if waits:
-        text += " · waiting on " + ", ".join(waits)
-    return {"direct": None, "results": results}, text
+def dispatch_check(alerted, units=None, people=None, short_name="Station", category=None, code=""):
+    """Message 1 (see crews.dispatch_check): "Hereford's Direct" / "Hereford's received · waiting on …"."""
+    from . import crews
+    return crews.dispatch_check(get_db(), {"code": code}, alerted, short_name)
 
 
 def handle(body):
@@ -138,19 +112,13 @@ def handle(body):
                 db.commit()
             return row["id"], False, row["check_text"]
 
-    units = repo.units(this_call_a911=a["a911_id"] or None)
     alerted = our_units_in(a["units_raw"], [u.code for u in repo.units(raw=True)])
     station = db.execute("SELECT name, short_name FROM station WHERE id = 1").fetchone()
     short = (station["name"].split()[0] if station and station["name"] else "Station")
-    from . import categories
+    from . import categories, crews
     category, _how = categories.match(a["code"])
     if alerted:
-        check, text = dispatch_check(alerted, units, repo.people(keep_riders_of=alerted), short, category)
-        if category is not None:
-            check["category"] = category["name"]
-        # A stand-in unit that makes us direct is going too: track it with the call.
-        if check.get("direct") and check["direct"] not in alerted:
-            alerted = alerted + [check["direct"]]
+        check, text = crews.dispatch_check(db, {"code": a["code"]}, alerted, short)
         where = " · ".join(x for x in (a["box"] and f"Box {a['box']}", a["description"], a["address"]) if x)
         text = f"{text}\n{where}"
     else:
@@ -169,7 +137,11 @@ def handle(body):
         notify.send("dispatch", text)
     db.commit()
     if alerted:
-        from . import crews
+        # A unit already out that this page names has been picked up for this call.
+        call = db.execute("SELECT * FROM calls WHERE id = ?", (cid,)).fetchone()
+        for u in alerted:
+            if crews.run_for(db, u) is not None:
+                crews.start(u, call, "system")
         crews.recompute()
     return cid, True, text
 
@@ -209,6 +181,8 @@ def response_checks(now=None):
         t0 = dispatch_epoch(c, tz)
         if now - t0 < secs or now - t0 > secs + 600:
             continue
+        if db.execute("SELECT 1 FROM unit_runs WHERE call_id = ?", (c["id"],)).fetchone():
+            continue   # a unit went on this call (it may not be the one alerted)
         for u in json.loads(c["our_units"] or "[]"):
             done = db.execute("SELECT 1 FROM events WHERE type = 'response_check' AND payload = ?",
                               (json.dumps({"call_id": c["id"], "unit": u}),)).fetchone()

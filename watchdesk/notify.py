@@ -19,6 +19,7 @@ DESTINATIONS = {
     "unit_duty": "staffing",
     "dispatch": "incident",
     "enroute": "incident",
+    "crew": "incident",      # full / short / now with / picked up for another call / count reminder
     "response_check": "incident",
     "clear": "incident",
     "standby": "incident",

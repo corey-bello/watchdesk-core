@@ -44,15 +44,16 @@ def apply(board, announce=True):
         call = None
         if a911:
             call = db.execute("SELECT * FROM calls WHERE a911_id = ?", (a911,)).fetchone()
-        if call is None and status in ("enroute", "on_scene"):
-            call = db.execute("SELECT * FROM calls WHERE received_at > datetime('now', '-3 hours') "
-                              "AND our_units LIKE ? ORDER BY id DESC LIMIT 1", (f'%"{unit}"%',)).fetchone()
-        db.execute("INSERT INTO unit_events (unit, status, call_id, source) VALUES (?,?,?,?)",
-                   (unit, status, call["id"] if call else None, e.get("source")))
+        # No call id from the board: crews.start matches it (newest call waiting for a unit it can take).
         changes.append((unit, cur["status"], status))
-        if announce and status in WORDS:
-            where = (" · " + " ".join(x for x in (call["code"], call["address"]) if x)) if call else ""
-            notify.send("enroute", WORDS[status].format(u=unit) + where)
+        from . import crews
+        if status in ("enroute", "on_scene"):
+            crews.start(unit, call, "radio", status=status, announce=announce)   # logs the unit event
+        else:
+            db.execute("INSERT INTO unit_events (unit, status, call_id, source) VALUES (?,?,?,?)",
+                       (unit, status, call["id"] if call else None, e.get("source")))
+            if status == "clear":
+                crews.end(unit, "radio clear")
     db.commit()
     return changes
 
@@ -125,7 +126,8 @@ def poll_once():
     if get_setting("radio_enabled", "0") == "1" and url:
         changes = apply(fetch(url))
         set_setting("radio_last_ok", str(time.time()))
-    crews.recompute()  # also runs the safety timeout and standby status
+    crews.reminders()   # crew count not reported; safety timeout
+    crews.recompute()  # standby status
     from .calls import response_checks
     response_checks()
     return changes

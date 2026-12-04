@@ -19,7 +19,6 @@ from flask import Blueprint, abort, g, jsonify, render_template, request
 from . import crews, repo
 from .auth import actor, role_at_least
 from .db import audit, get_db, get_setting, set_setting
-from .staffing import station_status
 
 bp = Blueprint("live", __name__)
 
@@ -66,6 +65,7 @@ def _roles(r, quals):
 
 
 def build():
+    from . import crews as crews_mod
     db = get_db()
     st = db.execute("SELECT * FROM station WHERE id = 1").fetchone()
     tz = st["timezone"] if st else "America/New_York"
@@ -75,66 +75,72 @@ def build():
     on_duty = db.execute("SELECT m.*, d.clocked_in FROM members m JOIN on_duty d ON d.member_id = m.id "
                          "WHERE m.active = 1").fetchall()
     names = repo.short_names(on_duty, ranks)
-    assign = {r["member_id"]: r for r in db.execute("SELECT * FROM assignments")}
 
+    status = crews_mod.station(db)
+    snap = status.pop("snap")
     units = repo.units()
     raw_units = {r["code"]: r for r in db.execute("SELECT * FROM units WHERE active = 1")}
-    status = station_status(units, repo.people(), repo.riding())
-    for s in status["strip"]:
-        u = raw_units.get(s["unit"])
-        s["duty_toggle"] = bool(u and u["has_duty_toggle"])
-        s["duty"] = u["duty_status"] if u else "on_duty"
+    for s_ in status["strip"]:
+        u = raw_units.get(s_["unit"])
+        s_["duty_toggle"] = bool(u and u["has_duty_toggle"])
+        s_["duty"] = u["duty_status"] if u else "on_duty"
+
+    named = snap["named"]
 
     def person(r):
-        a = assign.get(r["id"])
-        return {"id": r["id"], "name": names[r["id"]], "roles": _roles(r, quals),
-                "since": r["clocked_in"], "seat": a["seat"] if a else "",
-                "state": a["state"] if a else ""}
+        return {"id": r["id"], "name": names[r["id"]], "roles": _roles(r, quals), "since": r["clocked_in"]}
 
-    in_station = [person(r) for r in on_duty if r["id"] not in assign or assign[r["id"]]["unit_code"] == "_station"]
-    riding = {}
-    for r in on_duty:
-        a = assign.get(r["id"])
-        if a and a["unit_code"] != "_station":
-            riding.setdefault(a["unit_code"], []).append(person(r))
+    in_station = [person(r) for r in on_duty if r["id"] not in named]
 
-    # Active calls: calls that units are out on.
-    out = crews.units_out(db)
-    # Dismissed calls are remembered by id + time received, so a reused id never hides a new call.
+    # Units actually out (runs). Crew names only if someone entered them.
+    runs = {}
+    for ri in snap["runs"]:
+        r = ri["run"]
+        runs[r["unit"]] = {
+            "unit": r["unit"], "status": r["status"], "count": r["crew_count"], "needed": r["needed"],
+            "words": crews_mod.crew_words(r["crew_count"], r["needed"]),
+            "short": bool(r["needed"] and r["crew_count"] is not None and r["crew_count"] < r["needed"]),
+            "count_by": r["count_by"], "call_id": r["call_id"],
+            "crew": [person(x) for x in on_duty if named.get(x["id"]) == r["unit"]],
+        }
+    riding = {u: info["crew"] for u, info in runs.items()}
+
+    # Active calls: a unit is out on it, or it's still waiting for a unit to go.
     dismissed_keys = set(json.loads(get_setting("dismissed_calls", "[]") or "[]"))
     dismissed = {r["id"] for r in db.execute("SELECT id, received_at FROM calls")
                  if f"{r['id']}|{r['received_at']}" in dismissed_keys}
     active = {}
-    for code, ustatus, call, _k in out:
-        if call is None or call["id"] in dismissed:
-            continue
-        c = active.setdefault(call["id"], {"call": call, "units": []})
-        c["units"].append({"unit": code, "status": ustatus, "crew": riding.get(code, [])})
-    # Test calls each get their own panel, even when they share units.
-    for call in db.execute("SELECT * FROM calls WHERE a911_id LIKE 'test-%' AND received_at > datetime('now', '-30 minutes')"):
-        if call["id"] in dismissed or call["id"] in active:
-            continue
-        cleared = {r["unit"] for r in db.execute("SELECT unit FROM unit_clears WHERE call_id = ?", (call["id"],))}
-        units_left = [u for u in json.loads(call["our_units"] or "[]") if u not in cleared]
-        if units_left:
-            active[call["id"]] = {"call": call, "units": [{"unit": u, "status": "alerted", "crew": []} for u in units_left]}
+    for info in runs.values():
+        if info["call_id"] and info["call_id"] not in dismissed:
+            active.setdefault(info["call_id"], {"waiting": False, "options": []})
+    for pc in snap["pending_calls"]:
+        cid = pc["call"]["id"]
+        if cid not in dismissed:
+            active.setdefault(cid, {"waiting": True, "options": pc["options"], "held": pc["held"]})
     now = time.time()
     check_secs = int(get_setting("response_check_seconds", "180") or 180)
     calls_out = []
-    for cid, c in sorted(active.items(), key=lambda kv: kv[0], reverse=True):
-        call = c["call"]
+    for cid in sorted(active, reverse=True):
+        call = db.execute("SELECT * FROM calls WHERE id = ?", (cid,)).fetchone()
+        if call is None:
+            continue
         t0 = dispatch_epoch(call, tz)
-        # Alerted units on this call that aren't out anymore (cleared / cancelled) still show.
-        shown = {u["unit"] for u in c["units"]}
+        unit_rows = [dict(info) for info in runs.values() if info["call_id"] == cid]
+        shown = {u["unit"] for u in unit_rows}
         for u in json.loads(call["our_units"] or "[]"):
-            if u not in shown:
-                clr = db.execute("SELECT outcome FROM unit_clears WHERE call_id = ? AND unit = ?", (cid, u)).fetchone()
-                c["units"].append({"unit": u, "status": (clr["outcome"] if clr else "clear"), "crew": []})
+            if u in shown:
+                continue
+            clr = db.execute("SELECT outcome FROM unit_clears WHERE call_id = ? AND unit = ? ORDER BY id DESC",
+                             (cid, u)).fetchone()
+            ended = db.execute("SELECT 1 FROM unit_runs WHERE call_id = ? AND unit = ?", (cid, u)).fetchone()
+            unit_rows.append({"unit": u, "status": clr["outcome"] if clr else ("responded" if ended else "alerted"),
+                              "crew": [], "count": None, "needed": None, "words": ""})
         calls_out.append({
             "id": cid, "code": call["code"], "description": call["description"], "box": call["box"],
             "address": call["address"], "city": call["city"], "lat": call["lat"], "lon": call["lon"],
             "dispatched_epoch": t0, "elapsed": max(0, int(now - t0)), "check_at": check_secs,
-            "check_text": call["check_text"], "units": c["units"],
+            "check_text": call["check_text"], "units": unit_rows,
+            "waiting": active[cid]["waiting"], "options": active[cid].get("options", []),
         })
 
     # Recent calls with what happened.
@@ -146,7 +152,7 @@ def build():
                        "description": c["description"], "address": c["address"],
                        "responded": responded_summary(c["id"]), "units": json.loads(c["our_units"])})
 
-    today = db.execute("SELECT COUNT(*) n, SUM(check_json LIKE '%\"direct\": \"%') d FROM calls "
+    today = db.execute("SELECT COUNT(*) n, SUM(check_json LIKE '%\"direct\": \"%' OR check_json LIKE '%\"direct\": true%') d FROM calls "
                        "WHERE our_units != '[]' AND received_at > datetime('now', 'start of day')").fetchone()
     return {
         "now": now,
@@ -162,6 +168,8 @@ def build():
         "today": {"calls": today["n"] or 0, "direct": today["d"] or 0},
         "radio": _radio(),
         "clock": _clock(on_duty, ranks),
+        "me": _me(named),
+        "runs": list(runs.values()),
         "can_edit": role_at_least("officer"),
         "unit_codes": [u.code for u in units],
     }
@@ -183,6 +191,22 @@ def _clock(on_duty, ranks):
         rows = get_db().execute("SELECT * FROM members WHERE active = 1 ORDER BY last, first").fetchall()
         cands = [{"id": r["id"], "name": repo.display_name(r, ranks)} for r in rows if r["id"] not in on_ids]
     return {"me": me, "others": role_at_least("officer"), "candidates": cands}
+
+
+def _me(named):
+    """What the person looking can report: anyone clocked in, officers any time. Kiosk screens: nothing."""
+    u = g.get("user")
+    if not u or _kiosk_only():
+        return {"can_report": False}
+    on = bool(u["member_id"]) and get_db().execute("SELECT 1 FROM on_duty WHERE member_id = ?",
+                                                    (u["member_id"],)).fetchone() is not None
+    return {"can_report": role_at_least("officer") or (on and role_at_least("viewer")),
+            "officer": role_at_least("officer"), "member_id": u["member_id"], "on_duty": on,
+            "riding": named.get(u["member_id"]) if u["member_id"] else None}
+
+
+def _kiosk_only():
+    return bool(request.args.get("k")) and g.get("user") is None
 
 
 def _radio():
@@ -213,39 +237,81 @@ def _officer():
     check_csrf()
 
 
-@bp.route("/api/crew/move", methods=["POST"])
-def crew_move():
-    """Officer moves a person to a unit's crew, or back to station/standby. Marks it confirmed."""
-    _officer()
+def _reporter():
+    """Anyone clocked in, or an officer at any time. Returns (who, source)."""
+    from .auth import check_csrf
+    u = g.get("user")
+    if u is None:
+        abort(401)
+    check_csrf()
+    if role_at_least("officer"):
+        return u["username"], "officer"
+    if u["member_id"] and get_db().execute("SELECT 1 FROM on_duty WHERE member_id = ?", (u["member_id"],)).fetchone():
+        return u["username"], "self"
+    abort(403, "Clock in first (or ask an officer).")
+
+
+@bp.route("/api/run/enroute", methods=["POST"])
+def run_enroute():
+    """'SU448 enroute' / 'on scene' when the radio missed it."""
+    who, _src = _reporter()
     db = get_db()
     data = request.get_json(silent=True) or {}
-    mid = int(data.get("member_id", 0))
-    unit = data.get("unit") or "_station"
-    if not db.execute("SELECT 1 FROM on_duty WHERE member_id = ?", (mid,)).fetchone():
-        abort(400, "Not clocked in")
-    db.execute("INSERT INTO assignments (member_id, unit_code, seat, state, set_by) VALUES (?,?,?, 'confirmed', ?) "
-               "ON CONFLICT(member_id) DO UPDATE SET unit_code = excluded.unit_code, seat = excluded.seat, "
-               "state = 'confirmed', set_by = excluded.set_by, set_at = datetime('now')",
-               (mid, unit, "" if unit == "_station" else "Crew", actor()))
-    # Confirming one rider confirms that unit's whole crew as it stands.
-    if unit != "_station":
-        db.execute("UPDATE assignments SET state = 'confirmed', set_by = ? WHERE unit_code = ?", (actor(), unit))
-    m = db.execute("SELECT first, last FROM members WHERE id = ?", (mid,)).fetchone()
-    audit(actor(), "crew_move", f"{m['first']} {m['last']} → {'in station' if unit == '_station' else unit}")
-    db.commit()
-    crews.recompute()
+    unit = str(data.get("unit") or "").upper()
+    if not db.execute("SELECT 1 FROM units WHERE code = ?", (unit,)).fetchone():
+        abort(400, "Unknown unit")
+    call = db.execute("SELECT * FROM calls WHERE id = ?", (int(data.get("call_id") or 0),)).fetchone()
+    status = "on_scene" if data.get("status") == "on_scene" else "enroute"
+    audit(who, "unit_" + status, unit + (f" (call {call['id']})" if call else ""))
+    crews.start(unit, call, "tap", status=status)
     return jsonify(ok=True)
 
 
-@bp.route("/api/crew/confirm", methods=["POST"])
-def crew_confirm():
-    _officer()
-    db = get_db()
-    unit = (request.get_json(silent=True) or {}).get("unit", "")
-    db.execute("UPDATE assignments SET state = 'confirmed', set_by = ? WHERE unit_code = ?", (actor(), unit))
-    audit(actor(), "crew_confirmed", unit)
-    db.commit()
-    return jsonify(ok=True)
+@bp.route("/api/run/count", methods=["POST"])
+def run_count():
+    who, src = _reporter()
+    data = request.get_json(silent=True) or {}
+    try:
+        n = int(data.get("count"))
+    except (TypeError, ValueError):
+        abort(400)
+    ok, text = crews.set_count(str(data.get("unit") or "").upper(), n, src, who)
+    return jsonify(ok=ok, detail=text)
+
+
+@bp.route("/api/run/rider", methods=["POST"])
+def run_rider():
+    """'I'm on SU448' (anyone clocked in, for themselves) / officers set or remove anyone."""
+    who, src = _reporter()
+    data = request.get_json(silent=True) or {}
+    unit = str(data.get("unit") or "").upper()
+    mid = int(data.get("member_id") or g.user["member_id"] or 0)
+    if not mid:
+        abort(400, "Your login isn't linked to a member.")
+    if mid != g.user["member_id"] and src != "officer":
+        abort(403, "Only officers can put someone else on a unit.")
+    if data.get("remove"):
+        ok, text = crews.remove_rider(unit, mid, who)
+    else:
+        ok, text = crews.add_rider(unit, mid, src, who)
+    return jsonify(ok=ok, detail=text)
+
+
+@bp.route("/api/run/back", methods=["POST"])
+def run_back():
+    """The unit is back in station (when no clear email or radio clear comes)."""
+    who, _src = _reporter()
+    unit = str((request.get_json(silent=True) or {}).get("unit") or "").upper()
+    audit(who, "unit_back", unit)
+    return jsonify(ok=crews.end(unit, "tap: back in station"))
+
+
+@bp.route("/api/standby/roster", methods=["POST"])
+def standby_roster():
+    """'These people are still in station.' With one unit out, everyone else is its crew."""
+    who, src = _reporter()
+    present = (request.get_json(silent=True) or {}).get("present") or []
+    return jsonify(ok=True, detail=crews.standby_roster(present, who, src))
 
 
 @bp.route("/api/standby/confirm", methods=["POST"])

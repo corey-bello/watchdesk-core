@@ -30,7 +30,9 @@ def staffing():
     """Live staffing from who's on duty, plus a 'what if' check with any members."""
     db = get_db()
     units = repo.units()
-    live = station_status(units, repo.people(), repo.riding())
+    from . import crews as crews_mod
+    live = crews_mod.station()
+    snap = live.pop("snap")
     members = db.execute(
         "SELECT * FROM members WHERE active = 1 ORDER BY last, first"
     ).fetchall()
@@ -40,9 +42,15 @@ def staffing():
     whatif = station_status(units, repo.people(picked)) if picked else None
     on_duty_ids = {r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")}
     riding = {}
-    for r in db.execute("SELECT a.unit_code, a.seat, a.state, m.* FROM assignments a JOIN members m "
-                        "ON m.id = a.member_id WHERE a.unit_code != '_station' ORDER BY a.unit_code, a.seat"):
-        riding.setdefault(r["unit_code"], []).append((r["seat"], repo.display_name(r, ranks), r["state"]))
+    for ri in snap["runs"]:
+        r = ri["run"]
+        names = []
+        for n in ri["names"]:
+            m = db.execute("SELECT * FROM members WHERE id = ?", (n["member_id"],)).fetchone()
+            if m:
+                names.append(repo.display_name(m, ranks))
+        riding[r["unit"]] = {"status": r["status"], "words": crews_mod.crew_words(r["crew_count"], r["needed"]),
+                             "names": names}
     in_station = repo.people()
     standby = {"status": get_setting("standby_status", "none"), "text": get_setting("standby_text", "")}
     return render_template(
@@ -69,6 +77,8 @@ def test_call():
         for cid in ids:
             db.execute("DELETE FROM unit_clears WHERE call_id = ?", (cid,))
             db.execute("DELETE FROM assignments WHERE call_id = ?", (cid,))
+            db.execute("DELETE FROM unit_runs WHERE call_id = ?", (cid,))
+            db.execute("DELETE FROM call_riders WHERE call_id = ?", (cid,))
             db.execute("DELETE FROM calls WHERE id = ?", (cid,))
         db.execute("DELETE FROM assignments WHERE unit_code = '_station'")
         set_setting("dismissed_calls", "[]")
@@ -426,7 +436,7 @@ def unit_duty(code):
     event("unit_duty", {"unit": code, "status": status})
     from . import crews
     crews.recompute()
-    band = station_status(repo.units(), repo.people(), repo.riding())["band"]["text"]
+    band = crews.station()["band"]["text"]
     words = {"on_duty": "ON DUTY", "off_duty": "OFF DUTY", "oos": "OUT OF SERVICE"}[status]
     icon = "🟢" if status == "on_duty" else "⚪"
     notify.send("unit_duty", f"{icon} {code} {words} · {band}")

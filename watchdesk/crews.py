@@ -1,182 +1,500 @@
-"""Crews committed to calls, and the standby crew.
+"""Units out on calls, crew counts, and the standby crew. Nothing here guesses who rides.
 
-Every clocked-in person is either riding (committed to a unit that's out) or in
-station. Staffing only counts people in station and units in station.
+Decision log 2026-12-03 (evening): the system says what's *possible*; which unit went and
+who's on it come from the radio or a person.
 
-Which units are out:
-  - the radio module's status board says alerted / enroute / on scene, or
-  - a call alerted the unit in the last N minutes and no clear has come in
-    (assumed; covers the radio module being down).
-A unit's crew is released when its clear-times email arrives (or the radio
-board shows it clear), or after the safety timeout if it never went enroute.
+  1. Dispatch:  "Hereford's Direct" if the people in station can staff at least one unit
+     that can take this call type, on top of everything already committed. Otherwise
+     "Hereford's received · waiting on …".
+  2. Until a unit goes enroute, the call holds "one of its possible units, with the crew
+     the call type needs" (a *pending* call) without picking which.
+  3. A *run* starts when a unit goes enroute (radio or a tap). Its crew count is reported by
+     anyone clocked in or an officer; "full" / "short" is measured against what this call
+     type needs from that unit. No count reported = the math assumes the unit took what the
+     call needs, and a reminder goes out.
+  4. Standby: can the people left in station staff a primary unit? Re-posted on every change.
 
-Who rides: picked automatically ("assumed") from who's in station, using the
-call category's crew for that unit. Units that called enroute pick first, in the
-order they went enroute; then alerted units in dispatch order. Officers can
-correct it later (confirmed crews are kept as-is).
+The math never names anyone. Named riders (entered by people) are taken out of the pool;
+the rest of each commitment is a set of seats filled anonymously by bipartite matching
+(staffing.assign), trying every combination of the pending calls' options.
 
-Standby: while any unit is out, everyone left in station. Confirmed when they can
-fill a primary unit that's still in station; pending otherwise.
+Where facts come from, most trusted first (a later entry from the same or a more trusted
+source replaces the earlier one): officer > self (the person on the unit / anyone clocked in)
+> groupme > radio / standby confirm > system.
 """
 import json
 from dataclasses import replace
+from itertools import product
 
 from . import categories, notify
-from .db import get_db, get_setting, set_setting
-from .staffing import Person, assign, seat_ok
+from .db import audit, get_db, get_setting, set_setting
+from .staffing import Person, Seat, Unit, assign, unit_state, STATE_LABELS
 
+RANK = {"officer": 5, "self": 4, "groupme": 3, "radio": 2, "standby": 2, "system": 1}
+PENDING_MIN_DEFAULT = 30      # a call with nothing enroute stops holding a crew after this
+REMIND_SECS = 120             # crew count reminder
+
+
+# ------------------------------------------------------------------ people and units
 
 def _people_on_duty(db):
+    from . import repo
+    ranks = repo.ranks_by_id()
     rows = db.execute("SELECT m.* FROM members m JOIN on_duty d ON d.member_id = m.id WHERE m.active = 1").fetchall()
     quals = {}
     for r in db.execute("SELECT member_id, unit_code FROM driver_quals"):
         quals.setdefault(r["member_id"], set()).add(r["unit_code"])
-    return [Person(r["id"], f"{r['first']} {r['last']}", bool(r["is_ff"]), bool(r["is_emt"]),
+    return [Person(r["id"], repo.display_name(r, ranks), bool(r["is_ff"]), bool(r["is_emt"]),
                    frozenset(quals.get(r["id"], ()))) for r in rows]
 
 
-def units_out(db, this_call_a911=None):
-    """[(unit_code, status, call_row_or_None, order_key)] for units committed to a call.
-
-    With the radio module's board on, the board decides (it already tracks alerted,
-    enroute, on scene and clear). Without it, units alerted by a call in the last
-    N minutes with no clear yet count as out.
-    this_call_a911: when checking a new call, its own alerted units aren't "out".
-    """
-    timeout = int(get_setting("assumed_timeout_min", "30") or 30)
-    out = {}
-    if get_setting("radio_enabled", "0") == "1":
-        # Test calls never reach the radio board, so they count from the call itself.
-        for c in db.execute("SELECT * FROM calls WHERE a911_id LIKE 'test-%' AND received_at > datetime('now', ?)",
-                            (f"-{timeout} minutes",)):
-            cleared = {r["unit"] for r in db.execute("SELECT unit FROM unit_clears WHERE call_id = ?", (c["id"],))}
-            for u in json.loads(c["our_units"] or "[]"):
-                if u not in cleared and not (this_call_a911 and c["a911_id"] == this_call_a911):
-                    out[u] = {"status": "alerted", "call": c}
-        for r in db.execute("SELECT * FROM unit_status WHERE status IN ('alerted','enroute','on_scene')"):
-            if this_call_a911 and r["status"] == "alerted" and r["a911_id"] == this_call_a911:
-                continue
-            call = db.execute("SELECT * FROM calls WHERE a911_id = ?", (r["a911_id"],)).fetchone() if r["a911_id"] else None
-            out[r["unit"]] = {"status": r["status"], "call": call}
-    else:
-        for c in db.execute("SELECT * FROM calls WHERE received_at > datetime('now', ?) ORDER BY id",
-                            (f"-{timeout} minutes",)):
-            if this_call_a911 and c["a911_id"] == this_call_a911:
-                continue
-            cleared = {r["unit"] for r in db.execute("SELECT unit FROM unit_clears WHERE call_id = ?", (c["id"],))}
-            for u in json.loads(c["our_units"] or "[]"):
-                if u not in cleared:
-                    out[u] = {"status": "alerted", "call": c}
-    result = []
-    for u, info in out.items():
-        if info["call"] is None:
-            info["call"] = db.execute("SELECT * FROM calls WHERE received_at > datetime('now', '-12 hours') "
-                                      "AND our_units LIKE ? ORDER BY id DESC LIMIT 1", (f'%"{u}"%',)).fetchone()
-        went = db.execute("SELECT ts FROM unit_events WHERE unit = ? AND status = 'enroute' ORDER BY id DESC LIMIT 1",
-                          (u,)).fetchone()
-        moving = info["status"] in ("enroute", "on_scene")
-        key = (0, went["ts"] if went else "~") if moving else (1, info["call"]["received_at"] if info["call"] else "~")
-        result.append((u, info["status"], info["call"], key))
-    result.sort(key=lambda x: x[3])
-    return result
-
-
-def _greedy(unit, pool):
-    """Best guess when a full crew can't be filled: a qualified driver plus whoever fits, up to crew size."""
-    picked = []
-    left = list(pool)
-    for seat in [s for s in unit.seats if s.required]:
-        p = next((p for p in left if seat_ok(p, seat, unit.code)), None)
-        if p is None and seat.kind == "crew":
-            p = left[0] if left else None
-        if p is not None:
-            picked.append((seat.name, p))
-            left.remove(p)
-    return picked
-
-
-def recompute(announce=True):
-    """Re-pick every assumed crew. Confirmed (officer-set) assignments are kept."""
-    db = get_db()
+def _duty_units(db):
+    """All active units by code, with their standard seats; in_service = on duty (ignores runs)."""
     from . import repo
-    units = {u.code: u for u in repo.units(include_inactive=True, raw=True)}
-    people = {p.id: p for p in _people_on_duty(db)}
-    out = units_out(db)
-    out_codes = {u for u, *_ in out}
-    db.execute("DELETE FROM assignments WHERE state = 'assumed'")
-    db.execute("DELETE FROM assignments WHERE member_id NOT IN (SELECT member_id FROM on_duty)")
-    # Officer-set crews end when their unit is back; "keep in station" ends when nothing is out.
-    for r in db.execute("SELECT member_id, unit_code FROM assignments").fetchall():
-        if (r["unit_code"] == "_station" and not out_codes) or (r["unit_code"] != "_station" and r["unit_code"] not in out_codes):
-            db.execute("DELETE FROM assignments WHERE member_id = ?", (r["member_id"],))
-    confirmed = {r["member_id"]: r for r in db.execute("SELECT * FROM assignments WHERE state = 'confirmed'")}
-    pool = [p for pid, p in people.items() if pid not in confirmed]
-    # Someone who already came back from this call on another unit isn't assumed onto a unit
-    # still showing out on the same call (E441 clears, S442 hasn't sent its clear yet).
-    back = {}
-    for r in db.execute("SELECT call_id, unit, member_id FROM call_riders").fetchall():
-        if r["unit"] not in out_codes:
-            back.setdefault(r["call_id"], set()).add(r["member_id"])
-    for code, status, call, _ in out:
-        if code not in units:
+    return {u.code: u for u in repo.units(raw=True)}
+
+
+def active_runs(db):
+    return db.execute("SELECT * FROM unit_runs WHERE ended_at IS NULL ORDER BY started_at, id").fetchall()
+
+
+def run_for(db, unit):
+    return db.execute("SELECT * FROM unit_runs WHERE unit = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
+                      (unit,)).fetchone()
+
+
+def riders(db, call_id, unit):
+    return db.execute("SELECT * FROM call_riders WHERE call_id = ? AND unit = ? ORDER BY rowid", (call_id, unit)).fetchall()
+
+
+def named_riders(db):
+    """{member_id: unit} for people entered on a unit that's out right now."""
+    out = {}
+    for r in active_runs(db):
+        if r["call_id"] is None:
             continue
-        have = [r for r in confirmed.values() if r["unit_code"] == code]
-        if have:
-            continue  # an officer set this crew
-        unit = units[code]
-        if call is not None:
-            cat, _ = categories.match(call["code"])
-            plan = {u.code: (u, size) for u, size, _why in categories.plan(cat, [code], [unit])}
-            if code in plan and plan[code][1]:
-                unit = plan[code][0]
-        avail = [p for p in pool if not (call is not None and p.id in back.get(call["id"], ()))]
-        crew = assign([unit], avail)
-        picked = crew[code] if crew else _greedy(unit, avail)
-        for seat, p in picked:
-            db.execute("INSERT OR REPLACE INTO assignments (member_id, unit_code, call_id, seat, state) "
-                       "VALUES (?,?,?,?, 'assumed')", (p.id, code, call["id"] if call else None, seat))
-            pool.remove(p)
-    _snapshot_riders(db, out)
-    standby = pool + [people[pid] for pid, r in confirmed.items() if r["unit_code"] == "_station" and pid in people]
-    _standby(db, out, units, standby, announce)
-    db.commit()
+        for x in riders(db, r["call_id"], r["unit"]):
+            out[x["member_id"]] = r["unit"]
     return out
 
 
-def _snapshot_riders(db, out):
-    """Keep who rode each unit on each call, for History. Frozen once the unit is back.
-    An officer's edit in History (source='history') is never overwritten."""
-    for code, _status, call, _ in out:
-        if call is None:
-            continue
-        if db.execute("SELECT 1 FROM call_riders WHERE call_id = ? AND unit = ? AND source = 'history'",
-                      (call["id"], code)).fetchone():
-            continue
-        db.execute("DELETE FROM call_riders WHERE call_id = ? AND unit = ? AND source = 'auto'", (call["id"], code))
-        for r in db.execute("SELECT * FROM assignments WHERE unit_code = ?", (code,)).fetchall():
-            db.execute("INSERT OR REPLACE INTO call_riders (call_id, unit, member_id, seat, state, source, set_by) "
-                       "VALUES (?,?,?,?,?, 'auto', ?)", (call["id"], code, r["member_id"], r["seat"], r["state"], r["set_by"]))
+def _call_plan(db, call, home):
+    """Options for a call: [(Unit with the call's crew seats, size)] among units in `home`."""
+    cat, _ = categories.match(call["code"])
+    alerted = json.loads(call["our_units"] or "[]")
+    opts = []
+    for u, size, _why in categories.plan(cat, alerted, list(home.values())):
+        if u.in_service:
+            opts.append((u, size or len([s for s in u.seats if s.required])))
+    return opts
 
 
-def _standby(db, out, units, pool, announce):
-    """Standby crew status: pending / confirmed / none, posted to the incident group on change."""
-    from .staffing import Unit, unit_state
-    out_codes = {u for u, *_ in out}
-    if not out_codes:
-        status, text = "none", ""
+def needed_for(db, unit_code, call):
+    """Crew this call type needs from this unit (its standard crew if the call's plan doesn't list it)."""
+    units = _duty_units(db)
+    u = units.get(unit_code)
+    std = len([s for s in u.seats if s.required]) if u else 1
+    if call is None or u is None:
+        return std
+    cat, _ = categories.match(call["code"])
+    alerted = json.loads(call["our_units"] or "[]")
+    for pu, size, _why in categories.plan(cat, list(dict.fromkeys(alerted + [unit_code])), [replace(u, in_service=True)]):
+        if pu.code == unit_code:
+            return size or std
+    return std
+
+
+# ------------------------------------------------------------------ the math
+
+def _seats_for(unit, remaining, has_named_driver):
+    if remaining <= 0:
+        return ()
+    if has_named_driver:
+        return tuple(Seat("Crew", "crew", True, "any") for _ in range(remaining))
+    return categories.crew_seats(remaining)
+
+
+def _feasible(pool, fixed, pending, extra=()):
+    """Can `pool` staff every fixed unit, one option of each pending call, and every extra unit,
+    all at once with different people? Returns the matching or None."""
+    combos = product(*pending) if pending else [()]
+    for combo in combos:
+        units = list(fixed) + list(combo) + list(extra)
+        codes = [u.code for u in units]
+        if len(set(codes)) != len(codes):
+            continue
+        res = assign(units, pool)
+        if res is not None:
+            return res
+    return None
+
+
+def snapshot(db, exclude_call_id=None):
+    """Everything the station screen, dispatch check and standby need. Nobody is named."""
+    people = _people_on_duty(db)
+    named = named_riders(db)
+    pool = [p for p in people if p.id not in named]
+    duty = _duty_units(db)
+    runs = active_runs(db)
+    out_codes = {r["unit"] for r in runs}
+    home = {c: u for c, u in duty.items() if c not in out_codes}
+
+    fixed = []
+    run_info = []
+    for r in runs:
+        u = duty.get(r["unit"])
+        names = riders(db, r["call_id"], r["unit"]) if r["call_id"] else []
+        total = r["crew_count"] if r["crew_count"] is not None else (r["needed"] or 0)
+        remaining = max(0, total - len(names))
+        has_driver = any(r["unit"] in next((p.quals for p in people if p.id == n["member_id"]), ()) for n in names)
+        if u is not None and remaining:
+            fixed.append(Unit(r["unit"], _seats_for(u, remaining, has_driver)))
+        run_info.append({"run": r, "names": names})
+
+    # Calls still waiting for a unit to go: hold one of their options, oldest call first.
+    timeout = int(get_setting("assumed_timeout_min", str(PENDING_MIN_DEFAULT)) or PENDING_MIN_DEFAULT)
+    pending, pending_calls = [], []
+    for c in db.execute("SELECT * FROM calls WHERE our_units != '[]' AND received_at > datetime('now', ?) ORDER BY id",
+                        (f"-{timeout} minutes",)):
+        if c["id"] == exclude_call_id:
+            continue
+        if db.execute("SELECT 1 FROM unit_runs WHERE call_id = ?", (c["id"],)).fetchone():
+            continue   # a unit went (or is out) on it
+        if db.execute("SELECT 1 FROM unit_clears WHERE call_id = ?", (c["id"],)).fetchone():
+            continue   # cleared / cancelled before anyone went
+        opts = [replace(u, seats=categories.crew_seats(size)) for u, size in _call_plan(db, c, home)]
+        info = {"call": c, "options": [u.code for u in opts], "held": False}
+        if opts and _feasible(pool, fixed, pending + [opts]) is not None:
+            pending.append(opts)
+            info["held"] = True
+        pending_calls.append(info)
+
+    base = _feasible(pool, fixed, pending)
+    used = {p.id for crew in (base or {}).values() for _s, p in crew}
+    leftover = [p for p in pool if p.id not in used]
+    return {"people": people, "pool": pool, "leftover": leftover, "named": named, "duty": duty, "home": home,
+            "runs": run_info, "fixed": fixed, "pending": pending, "pending_calls": pending_calls}
+
+
+def band(snap):
+    """Station band from what's left after every commitment."""
+    home = snap["home"]
+    primaries = [u for u in home.values() if u.primary and u.in_service]
+    can = [u.code for u in primaries if _feasible(snap["pool"], snap["fixed"], snap["pending"], [u]) is not None]
+    others = [u.code for u in home.values() if not u.primary and u.in_service
+              and _feasible(snap["pool"], snap["fixed"], snap["pending"], [u]) is not None]
+    if not snap["leftover"] and not can:
+        color, text = "red", "Nobody in station" if not snap["pool"] else "Nobody left in station"
+    elif len(primaries) >= 2 and len(can) == len(primaries) and \
+            _feasible(snap["pool"], snap["fixed"], snap["pending"], primaries) is not None:
+        color, text = "blue", "Staffed: " + " and ".join(can)
+    elif can:
+        color, text = "green", "Staffed: " + " or ".join(can)
     else:
-        home = [u for c, u in units.items() if u.primary and c not in out_codes and u.in_service]
-        can = [u.code for u in home if unit_state(u, pool) == "staffed"]
-        if get_setting("standby_manual", "") and get_setting("standby_status", "") == "confirmed":
-            status, text = "confirmed", f"🟢 Standby crew confirmed (manual: {get_setting('standby_manual')})"
-        elif can:
-            status, text = "confirmed", "🟢 Standby crew confirmed · Staffed: " + " or ".join(can)
+        color, text = "yellow", "Understaffed"
+        if others:
+            text += " · " + ", ".join(others) + " staffed"
+    outs = []
+    for ri in snap["runs"]:
+        r = ri["run"]
+        n = r["crew_count"]
+        outs.append(f"{n if n is not None else '?'} out on {r['unit']}")
+    if outs:
+        text += " · " + ", ".join(outs)
+    return {"color": color, "text": text}, can
+
+
+def strip(snap):
+    rows = []
+    out = {ri["run"]["unit"]: ri["run"]["status"] for ri in snap["runs"]}
+    for code, u in snap["duty"].items():
+        if code in out:
+            state = out[code]
+        elif not u.in_service:
+            state = "off_duty"
         else:
-            status, text = "pending", "🟡 Standby crew pending"
+            state = unit_state(u, snap["leftover"])
+        rows.append({"unit": code, "state": state, "label": STATE_LABELS.get(state, state), "primary": u.primary})
+    return rows
+
+
+# ------------------------------------------------------------------ dispatch check
+
+STATE_WAIT = {
+    "needs_driver": "a driver for {u}",
+    "needs_crew": "crew for {u}",
+    "needs_driver_and_crew": "a driver and crew for {u}",
+    "off_duty": "{u} (off duty)",
+    "out": "{u} (on another call)",
+}
+
+
+def dispatch_check(db, call_row_like, alerted, short_name, exclude_call_id=None):
+    """Message 1. Returns (check dict, text). Direct = some option can be staffed on top of
+    everything already committed. Never names a unit."""
+    snap = snapshot(db, exclude_call_id=exclude_call_id)
+    cat, _ = categories.match(call_row_like["code"])
+    duty = snap["duty"]
+    options, results = [], []
+    for u, size, why in categories.plan(cat, alerted, [replace(x, in_service=x.in_service and c in snap["home"])
+                                                        for c, x in duty.items()]):
+        if u.code not in snap["home"]:
+            results.append({"unit": u.code, "state": "out", "why": why})
+            continue
+        if not u.in_service:
+            results.append({"unit": u.code, "state": "off_duty", "why": why})
+            continue
+        sized = replace(u, seats=categories.crew_seats(size)) if size else u
+        ok = _feasible(snap["pool"], snap["fixed"], snap["pending"], [sized]) is not None
+        state = "staffed" if ok else unit_state(sized, snap["leftover"])
+        results.append({"unit": u.code, "state": state, "why": why, "crew_size": size})
+        if ok:
+            options.append(u.code)
+    check = {"direct": bool(options), "options": options, "results": results,
+             "category": cat["name"] if cat is not None else None}
+    if options:
+        return check, f"🟢 {short_name}'s Direct"
+    waits = [STATE_WAIT.get(r["state"], "{u}").format(u=r["unit"]) for r in results if r["why"] == "alerted"]
+    text = f"🟡 {short_name}'s received"
+    if waits:
+        text += " · waiting on " + ", ".join(waits)
+    return check, text
+
+
+# ------------------------------------------------------------------ runs (message 2)
+
+def _call(db, call_id):
+    return db.execute("SELECT * FROM calls WHERE id = ?", (call_id,)).fetchone() if call_id else None
+
+
+def match_call(db, unit):
+    """Which call did this unit just go on? The newest call still waiting for a unit that this
+    unit can take (paged, or a stand-in its category allows); else the newest call in the last
+    hour that paged it."""
+    duty = _duty_units(db)
+    for c in db.execute("SELECT * FROM calls WHERE our_units != '[]' AND received_at > datetime('now', '-60 minutes') "
+                        "ORDER BY id DESC").fetchall():
+        if db.execute("SELECT 1 FROM unit_runs WHERE call_id = ?", (c["id"],)).fetchone():
+            continue
+        if unit in [u.code for u, _n in _call_plan(db, c, {k: replace(v, in_service=True) for k, v in duty.items()})]:
+            return c
+    return db.execute("SELECT * FROM calls WHERE received_at > datetime('now', '-60 minutes') AND our_units LIKE ? "
+                      "ORDER BY id DESC LIMIT 1", (f'%"{unit}"%',)).fetchone()
+
+
+def crew_words(count, needed):
+    if count is None:
+        return "crew count not reported"
+    if needed and count < needed:
+        return f"short with {count}"
+    return f"full with {count}"
+
+
+def start(unit, call, source, status="enroute", announce=True):
+    """A unit went enroute / on scene (radio or a tap). Handles a unit picked up for another call."""
+    db = get_db()
+    cur = run_for(db, unit)
+    if call is None and cur is None:
+        call = match_call(db, unit)
+    if call is not None and unit not in json.loads(call["our_units"] or "[]"):
+        # A stand-in went (SU448 on E441's page): it's on this call now.
+        db.execute("UPDATE calls SET our_units = ? WHERE id = ?",
+                   (json.dumps(json.loads(call["our_units"] or "[]") + [unit]), call["id"]))
+        call = _call(db, call["id"])
+    where = (" · " + " ".join(x for x in (call["code"], call["address"]) if x)) if call else ""
+    if cur and call is not None and cur["call_id"] not in (None, call["id"]):
+        # Picked up for another call while out: check its crew against the new call.
+        need = needed_for(db, unit, call)
+        db.execute("UPDATE unit_runs SET call_id = ?, needed = ?, status = ? WHERE id = ?",
+                   (call["id"], need, status, cur["id"]))
+        for x in riders(db, cur["call_id"], unit):
+            db.execute("INSERT OR REPLACE INTO call_riders (call_id, unit, member_id, seat, state, source, set_by) "
+                       "VALUES (?,?,?,?,?,?,?)", (call["id"], unit, x["member_id"], x["seat"], x["state"], x["source"], x["set_by"]))
+        n = cur["crew_count"]
+        msg = f"🟠 {unit} now on {call['code']} · " + crew_words(n, need)
+        if n is not None and n < need:
+            msg += f" · needs {need - n} more"
+        if announce:
+            notify.send("crew", msg + where.replace(" · " + call["code"], "", 1))
+        db.commit()
+        recompute()
+        return msg
+    if cur:
+        if status != cur["status"]:
+            db.execute("UPDATE unit_runs SET status = ? WHERE id = ?", (status, cur["id"]))
+            if announce and status == "on_scene":
+                notify.send("enroute", f"🔵 {unit} on scene{where}")
+            db.commit()
+            recompute()
+        return None
+    need = needed_for(db, unit, call)
+    db.execute("INSERT INTO unit_runs (call_id, unit, status, source, needed) VALUES (?,?,?,?,?)",
+               (call["id"] if call else None, unit, status, source, need))
+    db.execute("INSERT INTO unit_events (unit, status, call_id, source) VALUES (?,?,?,?)",
+               (unit, status, call["id"] if call else None, source))
+    if announce:
+        word = "enroute" if status == "enroute" else "on scene"
+        notify.send("enroute", f"{'🟣' if status == 'enroute' else '🔵'} {unit} {word}{where} · crew count?")
+    db.commit()
+    recompute()
+    return unit + " " + status
+
+
+def set_count(unit, count, source, by, announce=True):
+    """Message 2's crew count. Equal or more trusted source replaces; posts 'full / short / now with'."""
+    db = get_db()
+    r = run_for(db, unit)
+    if r is None:
+        return False, f"{unit} isn't out on a call"
+    count = max(0, int(count))
+    rank = RANK.get(source, 1)
+    if r["crew_count"] is not None and rank < r["count_rank"]:
+        return False, f"{unit} count was set by {r['count_by']}; only they or an officer can change it"
+    if r["crew_count"] == count:
+        return True, f"{unit} already {crew_words(count, r['needed'])}"
+    first = r["crew_count"] is None
+    db.execute("UPDATE unit_runs SET crew_count = ?, count_by = ?, count_source = ?, count_rank = ?, "
+               "count_at = datetime('now') WHERE id = ?", (count, by, source, rank, r["id"]))
+    audit(by, "crew_count", f"{unit}: {count} ({source})")
+    words = crew_words(count, r["needed"])
+    if first:
+        text = f"🟣 {unit} {r['status'].replace('_', ' ')} · {words}"
+    else:
+        text = f"🟣 {unit} now {words}"
+    if r["needed"] and count < r["needed"]:
+        text += f" (needs {r['needed']})"
+    if announce:
+        notify.send("crew", text)
+    db.commit()
+    recompute()
+    return True, text
+
+
+def add_rider(unit, member_id, source, by, announce=True):
+    db = get_db()
+    r = run_for(db, unit)
+    if r is None or r["call_id"] is None:
+        return False, f"{unit} isn't out on a call"
+    if not db.execute("SELECT 1 FROM on_duty WHERE member_id = ?", (member_id,)).fetchone() and source != "officer":
+        return False, "Only people clocked in can be put on a unit"
+    other = named_riders(db).get(member_id)
+    if other and other != unit:
+        oth = run_for(db, other)
+        db.execute("DELETE FROM call_riders WHERE call_id = ? AND member_id = ?", (oth["call_id"], member_id))
+    db.execute("INSERT OR REPLACE INTO call_riders (call_id, unit, member_id, seat, state, source, set_by) "
+               "VALUES (?,?,?, 'Crew', 'confirmed', ?, ?)", (r["call_id"], unit, member_id, source, by))
+    m = db.execute("SELECT first, last FROM members WHERE id = ?", (member_id,)).fetchone()
+    audit(by, "rider_added", f"{unit}: {m['first']} {m['last']} ({source})")
+    db.commit()
+    # Named riders can only raise the count (never silently lower one someone reported).
+    n = len(riders(db, r["call_id"], unit))
+    if r["crew_count"] is None or n > r["crew_count"]:
+        set_count(unit, n, source, by, announce=announce)
+    else:
+        recompute()
+    return True, f"{m['first']} {m['last']} on {unit}"
+
+
+def remove_rider(unit, member_id, by):
+    db = get_db()
+    r = run_for(db, unit)
+    if r is None or r["call_id"] is None:
+        return False, f"{unit} isn't out on a call"
+    db.execute("DELETE FROM call_riders WHERE call_id = ? AND unit = ? AND member_id = ?", (r["call_id"], unit, member_id))
+    audit(by, "rider_removed", f"{unit}: member {member_id}")
+    db.commit()
+    recompute()
+    return True, "removed"
+
+
+def standby_roster(present_ids, by, source):
+    """'These people are still in station.' With one unit out, everyone else clocked in (and not
+    already named on a unit) is that unit's crew: names and count. With several out, nothing is split."""
+    db = get_db()
+    present = {int(i) for i in present_ids}
+    on = {r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")}
+    named = named_riders(db)
+    gone = [m for m in on if m not in present and m not in named]
+    runs = active_runs(db)
+    set_setting("standby_roster", json.dumps({"present": sorted(present), "by": by}))
+    audit(by, "standby_roster", f"{len(present)} in station")
+    db.commit()
+    if len(runs) == 1 and runs[0]["call_id"] is not None:
+        unit = runs[0]["unit"]
+        for m in gone:
+            db.execute("INSERT OR IGNORE INTO call_riders (call_id, unit, member_id, seat, state, source, set_by) "
+                       "VALUES (?,?,?, 'Crew', 'confirmed', 'standby', ?)", (runs[0]["call_id"], unit, m, by))
+        db.commit()
+        total = len(riders(db, runs[0]["call_id"], unit))
+        set_count(unit, total, "standby" if source != "officer" else "officer", by)
+        return f"{unit}: {total} on board ({len(gone)} from the standby list)"
+    recompute()
+    return f"{len(present)} in station" + (f" · {len(gone)} out on {len(runs)} units (tap each unit's count)" if runs else "")
+
+
+def set_status(unit, status):
+    db = get_db()
+    r = run_for(db, unit)
+    if r and r["status"] != status:
+        db.execute("UPDATE unit_runs SET status = ? WHERE id = ?", (status, r["id"]))
+        db.commit()
+
+
+def end(unit, reason, announce=False):
+    """The unit is back (clear email, radio clear, or a tap)."""
+    db = get_db()
+    r = run_for(db, unit)
+    if r is None:
+        return False
+    db.execute("UPDATE unit_runs SET ended_at = datetime('now'), end_reason = ? WHERE id = ?", (reason, r["id"]))
+    db.commit()
+    recompute()
+    return True
+
+
+def reminders():
+    """Crew count not reported ~2 minutes after the unit went: one reminder per run."""
+    db = get_db()
+    n = 0
+    for r in db.execute("SELECT * FROM unit_runs WHERE ended_at IS NULL AND crew_count IS NULL AND reminded = 0 "
+                        "AND started_at < datetime('now', ?)", (f"-{REMIND_SECS} seconds",)).fetchall():
+        db.execute("UPDATE unit_runs SET reminded = 1 WHERE id = ?", (r["id"],))
+        notify.send("crew", f"⏱ {r['unit']} crew count not reported · tap it in Watch Desk")
+        n += 1
+    # Safety: runs nobody closed (no radio, no clear email) end after 6 hours.
+    db.execute("UPDATE unit_runs SET ended_at = datetime('now'), end_reason = 'timeout' "
+               "WHERE ended_at IS NULL AND started_at < datetime('now', '-6 hours')")
+    db.commit()
+    return n
+
+
+# ------------------------------------------------------------------ standby (message 3)
+
+def recompute(announce=True):
+    """Re-evaluate standby after any change and post it when it changes."""
+    db = get_db()
+    snap = snapshot(db)
+    _standby(db, snap, announce)
+    db.commit()
+    return snap
+
+
+def _standby(db, snap, announce):
+    busy = bool(snap["runs"]) or any(p["held"] for p in snap["pending_calls"])
+    _band, can = band(snap)
+    if not busy:
+        status, text = "none", ""
+    elif get_setting("standby_manual", "") and get_setting("standby_status", "") == "confirmed":
+        status, text = "confirmed", f"🟢 Standby crew confirmed (manual: {get_setting('standby_manual')})"
+    elif can:
+        status, text = "confirmed", "🟢 Standby crew confirmed · Staffed: " + " or ".join(can)
+    else:
+        status, text = "pending", "🟡 Standby crew pending"
     last = get_setting("standby_status", "none")
     last_text = get_setting("standby_text", "")
     if status == "none":
         set_setting("standby_manual", "")
+        set_setting("standby_roster", "")
     set_setting("standby_status", status)
     set_setting("standby_text", text)
     if not announce or (status == last and text == last_text):
@@ -185,11 +503,30 @@ def _standby(db, out, units, pool, announce):
         name = (db.execute("SELECT name FROM station WHERE id = 1").fetchone() or {"name": "Station"})["name"].split()[0]
         notify.send("standby", f"🟢 All {name} units available")
     elif status != "none":
-        names = ", ".join(p.name for p in pool) or "nobody"
-        notify.send("standby", f"{text} · {len(pool)} in station: {names}")
+        word = "now " if last not in ("none", "") else ""
+        shown = text.replace("Standby crew ", "Standby crew " + word, 1)
+        notify.send("standby", f"{shown} · {len(snap['pool'])} in station")
+
+
+def station(db=None):
+    """Band + unit strip + counts for every screen (station TV, Manage, API, staffing posts)."""
+    db = db or get_db()
+    snap = snapshot(db)
+    b, _can = band(snap)
+    return {"band": b, "strip": strip(snap), "in_station": len(snap["pool"]),
+            "drivers": sum(1 for p in snap["pool"] if p.quals), "snap": snap}
+
+
+# ------------------------------------------------------------------ compatibility
+
+def units_out(db, this_call_a911=None):
+    """[(unit_code, status, call_row, order_key)] for units actually out (runs only)."""
+    out = []
+    for r in active_runs(db):
+        out.append((r["unit"], r["status"], _call(db, r["call_id"]), (0, r["started_at"])))
+    return out
 
 
 def riding():
-    """{member_id: unit_code} for everyone committed to a unit."""
-    return {r["member_id"]: r["unit_code"] for r in get_db().execute(
-        "SELECT member_id, unit_code FROM assignments WHERE unit_code != '_station'")}
+    """{member_id: unit_code} for people entered on a unit that's out."""
+    return named_riders(get_db())
