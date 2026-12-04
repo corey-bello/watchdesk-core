@@ -200,7 +200,7 @@ function strip(){
 }
 
 function personRow(p){
-  const name = data.can_edit && !KIOSK ? `<button onclick="personMenu(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}</button>` : `<span class="n">${esc(p.name)}</span>`;
+  const name = ((ME().can_report && data.runs.length) || data.can_edit) && !KIOSK ? `<button onclick="personMenu(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}</button>` : `<span class="n">${esc(p.name)}</span>`;
   return `${name}<span class="r">${esc(p.roles)}</span><span class="t">${since(p.since)}</span>`;
 }
 
@@ -271,6 +271,7 @@ function unitLine(c, u, compact){
     const max = Math.max(5, (u.needed||0) + 1);
     line += `<div class="acts"><span class="lbl">Crew on ${esc(u.unit)}:</span>${[...Array(max).keys()].map(i => i+1).map(n =>
       `<button class="cnt ${u.count===n?'on':''} ${n===u.needed?'need':''}" onclick="setCount('${u.unit}', ${n})">${n}</button>`).join('')}
+      <button class="btn sm" onclick="crewDialog('${u.unit}')">Who's on ${esc(u.unit)}?</button>
       ${ME().on_duty && ME().riding !== u.unit ? `<button class="btn sm" onclick="imOn('${u.unit}')">I'm on ${esc(u.unit)}</button>` : ''}
       ${u.status==='enroute' ? `<button class="btn sm" onclick="tapStatus(${c.id}, '${u.unit}', 'on_scene')">On scene</button>` : ''}
       <button class="btn sm" onclick="unitBack('${u.unit}')">Back in station</button></div>`;
@@ -316,7 +317,7 @@ function callView(c, compact){
   </div>`;
 }
 function personButton(p, small){
-  return data.can_edit && !KIOSK ? `<button onclick="personMenu(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}${small}</button>` : `<div class="p">${esc(p.name)}${small}</div>`;
+  return ((ME().can_report && data.runs.length) || data.can_edit) && !KIOSK ? `<button onclick="personMenu(${p.id}, ${esc(JSON.stringify(p.name))})">${esc(p.name)}${small}</button>` : `<div class="p">${esc(p.name)}${small}</div>`;
 }
 
 function callMode(){
@@ -395,13 +396,30 @@ async function unitBack(unit){
   document.getElementById('moveBtns').innerHTML = `<button class="btn" onclick="closeMove(); post('/api/run/back', {unit: '${unit}'})">Yes, ${esc(unit)} is back</button>`;
   d.showModal();
 }
+function crewDialog(unit){
+  const d = document.getElementById('move');
+  const run = data.runs.find(r => r.unit === unit) || {crew: []};
+  const onIt = new Set(run.crew.map(p => p.id));
+  const others = {};
+  data.runs.forEach(r => r.unit !== unit && r.crew.forEach(p => others[p.id] = r.unit));
+  const people = run.crew.concat(data.in_station).concat(data.runs.filter(r => r.unit !== unit).flatMap(r => r.crew));
+  document.getElementById('moveTitle').textContent = `Who's on ${unit}?`;
+  document.getElementById('moveBtns').innerHTML = `<small style="color:var(--muted)">Tick everyone on ${esc(unit)}. This sets the names and the crew count.</small>`
+    + people.map(p => `<label class="tick"><input type="checkbox" value="${p.id}" ${onIt.has(p.id)?'checked':''}> ${esc(p.name)}${others[p.id] ? ` <small style="color:var(--muted)">(on ${esc(others[p.id])})</small>` : ''}</label>`).join('')
+    + `<button class="btn" style="background:var(--green);color:#000" onclick="sendCrew('${unit}')">Save</button>`;
+  d.showModal();
+}
+function sendCrew(unit){
+  const member_ids = [...document.querySelectorAll('#moveBtns input:checked')].map(i => +i.value);
+  closeMove(); post('/api/run/crew', {unit, member_ids});
+}
 function rosterDialog(){
   const d = document.getElementById('move');
   document.getElementById('moveTitle').textContent = 'Who is still in station?';
   const one = data.runs.length === 1 ? data.runs[0].unit : null;
   document.getElementById('moveBtns').innerHTML = `<small style="color:var(--muted)">Untick anyone who left${one ? ` (they'll be recorded on ${esc(one)})` : ''}.</small>`
     + data.in_station.map(p => `<label class="tick"><input type="checkbox" value="${p.id}" checked> ${esc(p.name)}</label>`).join('')
-    + `<button class="btn" onclick="sendRoster()">Save</button>`;
+    + `<button class="btn" style="background:var(--green);color:#000" onclick="sendRoster()">Save</button>`;
   d.showModal();
 }
 function sendRoster(){

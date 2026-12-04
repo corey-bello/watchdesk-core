@@ -395,6 +395,39 @@ def add_rider(unit, member_id, source, by, announce=True):
     return True, f"{m['first']} {m['last']} on {unit}"
 
 
+def set_crew(unit, member_ids, source, by):
+    """'Who's on SU448?' checklist: these people, exactly. Sets the names and the count in one step."""
+    db = get_db()
+    r = run_for(db, unit)
+    if r is None or r["call_id"] is None:
+        return False, f"{unit} isn't out on a call"
+    want = [int(m) for m in dict.fromkeys(member_ids)]
+    on = {x["member_id"] for x in db.execute("SELECT member_id FROM on_duty")}
+    if source != "officer" and any(m not in on for m in want):
+        return False, "Only people clocked in can be put on a unit"
+    named = named_riders(db)
+    for m in want:   # someone moved off another unit
+        other = named.get(m)
+        if other and other != unit:
+            oth = run_for(db, other)
+            db.execute("DELETE FROM call_riders WHERE call_id = ? AND member_id = ?", (oth["call_id"], m))
+    db.execute(f"DELETE FROM call_riders WHERE call_id = ? AND unit = ? AND member_id NOT IN ({','.join('?' * len(want)) or 'NULL'})",
+               [r["call_id"], unit] + want)
+    for m in want:
+        db.execute("INSERT OR IGNORE INTO call_riders (call_id, unit, member_id, seat, state, source, set_by) "
+                   "VALUES (?,?,?, 'Crew', 'confirmed', ?, ?)", (r["call_id"], unit, m, source, by))
+    audit(by, "crew_set", f"{unit}: {len(want)} named ({source})")
+    db.commit()
+    if want:
+        ok, text = set_count(unit, len(want), source, by)
+        if not ok:   # a more trusted count stands; names are still saved
+            recompute()
+            return True, f"Names saved. {text}"
+        return True, text
+    recompute()
+    return True, f"{unit}: names cleared"
+
+
 def remove_rider(unit, member_id, by):
     db = get_db()
     r = run_for(db, unit)

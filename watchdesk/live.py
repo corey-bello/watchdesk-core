@@ -281,19 +281,26 @@ def run_count():
 
 @bp.route("/api/run/rider", methods=["POST"])
 def run_rider():
-    """'I'm on SU448' (anyone clocked in, for themselves) / officers set or remove anyone."""
+    """Put someone on a unit or take them off: anyone clocked in, or any officer (decision 2026-12-03)."""
     who, src = _reporter()
     data = request.get_json(silent=True) or {}
     unit = str(data.get("unit") or "").upper()
     mid = int(data.get("member_id") or g.user["member_id"] or 0)
     if not mid:
         abort(400, "Your login isn't linked to a member.")
-    if mid != g.user["member_id"] and src != "officer":
-        abort(403, "Only officers can put someone else on a unit.")
     if data.get("remove"):
         ok, text = crews.remove_rider(unit, mid, who)
     else:
         ok, text = crews.add_rider(unit, mid, src, who)
+    return jsonify(ok=ok, detail=text)
+
+
+@bp.route("/api/run/crew", methods=["POST"])
+def run_crew():
+    """'Who's on SU448?' checklist: the exact crew (names + count)."""
+    who, src = _reporter()
+    data = request.get_json(silent=True) or {}
+    ok, text = crews.set_crew(str(data.get("unit") or "").upper(), data.get("member_ids") or [], src, who)
     return jsonify(ok=ok, detail=text)
 
 

@@ -837,3 +837,45 @@ def test_watchdog_alert(client, monkeypatch):
     client.post("/api/in/alert", json=kuma, headers=H); time.sleep(0.3)
     assert sent[-1]["body"] == "✅ Node-RED back up"
     assert "✅ Node-RED back up" in client.get("/manage/integrations").get_data(as_text=True)
+
+
+def test_crew_checklist_and_member_naming(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    client.post("/manage/integrations", data={"csrf": tok, "action": "roster_source", "roster_source": "own"})
+    from watchdesk.db import connect
+    import os
+    path = os.path.join(client.application.config["DATA_DIR"], "watchdesk.db")
+    d = connect(path)
+    ids = {r["losap"]: r["id"] for r in d.execute("SELECT id, losap FROM members")}
+    for l in ("1001", "1002", "1003", "1004"):
+        d.execute("INSERT INTO on_duty (member_id, source) VALUES (?, 'x')", (ids[l],))
+    d.commit(); d.close()
+    call("TRBRD - TROUBLE BREATHING", "E441", [], keep_previous=True)
+    d = connect(path); cid = d.execute("SELECT id FROM calls ORDER BY id DESC").fetchone()["id"]; d.close()
+    X = {"X-CSRF": tok}
+    client.post("/api/run/enroute", json={"unit": "SU448", "call_id": cid}, headers=X)
+    # Checklist: exactly these two -> names + count, full for a medical
+    r = client.post("/api/run/crew", json={"unit": "SU448", "member_ids": [ids["1001"], ids["1002"]]}, headers=X).get_json()
+    assert r["ok"] and "full with 2" in r["detail"]
+    live = client.get("/api/live").get_json()
+    assert sorted(p["id"] for p in live["riding"]["SU448"]) == sorted([ids["1001"], ids["1002"]])
+    assert len(live["in_station"]) == 2
+    # Change it: swap one person -> still 2, names replaced
+    client.post("/api/run/crew", json={"unit": "SU448", "member_ids": [ids["1001"], ids["1003"]]}, headers=X)
+    live = client.get("/api/live").get_json()
+    assert sorted(p["id"] for p in live["riding"]["SU448"]) == sorted([ids["1001"], ids["1003"]])
+    # A member who isn't clocked in can't report; one who is can name others
+    client.post("/manage/users", data={"csrf": tok, "action": "add", "username": "m1", "role": "member", "member_id": ids["1004"]})
+    d = connect(path)
+    from werkzeug.security import generate_password_hash
+    d.execute("UPDATE users SET password_hash = ?, must_change_pw = 0 WHERE username = 'm1'", (generate_password_hash("member pass 1"),))
+    d.commit(); d.close()
+    client.post("/logout", data={"csrf": tok})
+    t = csrf(client, "/login")
+    client.post("/login", data={"csrf": t, "username": "m1", "password": "member pass 1"})
+    t = re.search(r'name="csrf" content="([^"]+)"', client.get("/live").get_data(as_text=True)).group(1)
+    r = client.post("/api/run/rider", json={"unit": "SU448", "member_id": ids["1002"]}, headers={"X-CSRF": t}).get_json()
+    assert r["ok"]                                       # member 1004 is clocked in -> may name 1002
+    assert client.get("/api/live").get_json()["me"]["can_report"] is True
+    d = connect(path); d.execute("DELETE FROM on_duty WHERE member_id = ?", (ids["1004"],)); d.commit(); d.close()
+    assert client.post("/api/run/count", json={"unit": "SU448", "count": 4}, headers={"X-CSRF": t}).status_code == 403
