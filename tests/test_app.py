@@ -419,7 +419,12 @@ def test_second_call_uses_people_left(client, monkeypatch):
     # Nobody has left yet (4 in station) but all 4 are held for the structure fire.
     assert st["in_station"] == 4 and st["band"]["color"] == "red" and st["band"]["text"] == "Nobody left in station"
     import time; time.sleep(0.2)
-    assert any("Standby crew pending" in t for t in sent)
+    assert not any("Standby" in t for t in sent)          # nothing has left yet: no standby
+    d = client.get("/api/live").get_json()
+    assert d["standby"]["status"] == "none"
+    client.post("/api/run/enroute", json={"unit": "E441", "call_id": d["calls"][0]["id"]}, headers={"X-CSRF": tok})
+    time.sleep(0.2)
+    assert any("Standby crew pending" in t for t in sent)  # E441 out with (assumed) 4: nobody left
     # Call 2 while E441 is out: S442 has nobody left -> received, not direct.
     posted = call("TRBRD - TROUBLE BREATHING", "S442", four, keep_previous=True)
     assert "received" in posted, posted

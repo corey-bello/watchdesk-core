@@ -513,7 +513,9 @@ def recompute(announce=True):
 
 
 def _standby(db, snap, announce):
-    busy = bool(snap["runs"]) or any(p["held"] for p in snap["pending_calls"])
+    # Standby starts when a unit actually goes (enroute), never at dispatch (decision 2026-12-03).
+    # A call still waiting for a unit only holds a crew for the second-call check and the band.
+    busy = bool(snap["runs"])
     _band, can = band(snap)
     if not busy:
         status, text = "none", ""
