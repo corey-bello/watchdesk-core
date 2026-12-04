@@ -63,12 +63,68 @@ def units_out():
         "SELECT unit, status FROM unit_status WHERE status IN ('alerted','enroute','on_scene')")}
 
 
+DOWN_AFTER = 30          # seconds without an answer from the .111 before it shows offline
+ALERT_AFTER = 120        # seconds offline (or quiet past the limit) before an alert goes out
+
+
+def health(now=None):
+    """Is the radio side working, so we know whether to expect enroute / on scene?
+
+    off   : not connected in Integrations (no radio statuses at all)
+    down  : the radio monitor PC (.111) isn't answering
+    quiet : it answers, but no radio traffic heard for longer than radio_quiet_min
+            (only once a heartbeat has ever been received; see /api/in/radio_heartbeat)
+    ok    : working
+    """
+    import time
+    now = now or time.time()
+    if get_setting("radio_enabled", "0") != "1" or not get_setting("radio_url", ""):
+        return {"state": "off", "short": "Radio not connected", "text": "Radio monitor not connected: enroute / on scene won't show."}
+    last_ok = float(get_setting("radio_last_ok", "0") or 0)
+    heard = float(get_setting("radio_last_heard", "0") or 0)
+    quiet_min = int(get_setting("radio_quiet_min", "60") or 60)
+    mins = lambda t: int((now - t) // 60)
+    if now - last_ok > DOWN_AFTER:
+        ago = f" for {mins(last_ok)} min" if last_ok and mins(last_ok) >= 1 else ""
+        return {"state": "down", "short": "Radio offline", "since": last_ok,
+                "text": f"Radio monitor offline (not answering{ago}): enroute / on scene won't update."}
+    if heard and now - heard > quiet_min * 60:
+        return {"state": "quiet", "short": f"No radio traffic {mins(heard)} min", "since": heard,
+                "text": f"Radio monitor is up but hasn't heard any radio traffic in {mins(heard)} min. Check the scanner: enroute / on scene may not update."}
+    extra = f" · last traffic {mins(heard)} min ago" if heard else ""
+    return {"state": "ok", "short": "Radio live", "text": "Radio monitor live" + extra}
+
+
+def check_alert(now=None):
+    """Post once when the radio side has been down/quiet a couple of minutes, and once when it's back."""
+    import time
+    now = now or time.time()
+    h = health(now)
+    alerted = get_setting("radio_alerted", "")
+    from .db import set_setting
+    if h["state"] in ("down", "quiet") and not alerted and now - (h.get("since") or 0) >= ALERT_AFTER + (DOWN_AFTER if h["state"] == "down" else 0):
+        set_setting("radio_alerted", h["state"])
+        notify.send("system", "⚠️ " + h["text"])
+    elif h["state"] == "ok" and alerted:
+        set_setting("radio_alerted", "")
+        notify.send("system", "✅ Radio monitor back: enroute / on scene updating again.")
+
+
+def heard(now=None):
+    import time
+    from .db import set_setting
+    set_setting("radio_last_heard", str(now or time.time()))
+
+
 def poll_once():
+    import time
     from . import crews
+    from .db import set_setting
     url = get_setting("radio_url", "")
     changes = None
     if get_setting("radio_enabled", "0") == "1" and url:
         changes = apply(fetch(url))
+        set_setting("radio_last_ok", str(time.time()))
     crews.recompute()  # also runs the safety timeout and standby status
     from .calls import response_checks
     response_checks()
@@ -96,6 +152,12 @@ def start(app):
                         get_db().commit()
                 except Exception:
                     pass
+            try:
+                with app.app_context():
+                    check_alert()
+                    get_db().commit()
+            except Exception:
+                pass
             time.sleep(5)
 
     threading.Thread(target=loop, name="radio", daemon=True).start()

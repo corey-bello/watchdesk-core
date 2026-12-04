@@ -110,6 +110,17 @@ def in_active911():
     return jsonify(ok=True, call_id=cid, new=created, posted=text)
 
 
+@bp.route("/in/radio_heartbeat", methods=["POST"])
+def in_radio_heartbeat():
+    """The radio side heard traffic (Node-RED copy off /scanner-transcript). Any body."""
+    if not _token_ok("input"):
+        abort(401)
+    from . import radio
+    radio.heard()
+    get_db().commit()
+    return jsonify(ok=True)
+
+
 @bp.route("/in/cleartimes", methods=["POST"])
 def in_cleartimes():
     """Copy of the CodeMessaging clear-times email text. Body: {"body": "<email text>"}"""

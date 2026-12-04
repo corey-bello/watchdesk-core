@@ -32,6 +32,20 @@
   </form>
 </div>
 
+<div class="card" style="max-width:760px;margin-bottom:20px">
+  <h2 style="margin-top:0">Phone app</h2>
+  <p class="muted small" style="margin-top:0">Members open the public address on their phone, sign in, add it to the home screen, then turn on notifications under <b>Notifications</b> (top right). Phones on the app: <b>{{ phone.devices }}</b> ({{ phone.users }} people).</p>
+  <form method="post" class="row" style="align-items:flex-end">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div style="flex:1;min-width:240px"><label>Public address (https)</label><input name="public_url" value="{{ phone.public_url }}" placeholder="https://desk.watchroom44.com"></div>
+    <button name="action" value="public_url" type="submit">Save</button>
+  </form>
+  {% if phone.qr %}<div class="row" style="margin-top:16px;align-items:center">
+    <div style="background:#fff;padding:10px;border-radius:6px;width:180px;height:180px">{{ phone.qr|safe }}</div>
+    <div class="small">Scan with a phone camera to open<br><span class="mono">{{ phone.public_url }}/me/notifications</span><br><span class="muted">Print it for the bay. It only opens the login page.</span></div>
+  </div>{% endif %}
+</div>
+
 <form method="post" class="card" style="max-width:760px">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <h2 style="margin-top:0">GroupMe</h2>
@@ -65,7 +79,12 @@
     <label class="check"><input type="checkbox" name="radio_enabled" value="1" {{ 'checked' if mir.radio_enabled == '1' }}> Read unit status</label>
     {% if mir.radio_error %}<span class="small" style="color:var(--red)">{{ mir.radio_error }}</span>{% elif mir.radio_enabled == '1' %}<span class="small s-staffed">OK</span>{% endif %}
   </div>
-  <div class="field"><label>Status board URL</label><input name="radio_url" class="mono small" value="{{ mir.radio_url }}"></div>
+  <div class="note small" style="margin-bottom:14px"><b>Now:</b> {{ mir.radio_health.text }}<br>
+    <span class="muted">Last radio traffic heard: {{ mir.radio_heard or 'never (no heartbeat yet: add the Node-RED copy off /scanner-transcript)' }}. The station screen shows a Radio live / offline / no traffic light; turn on "Radio monitor offline" under Notifications to get a push.</span></div>
+  <div class="row" style="align-items:flex-end">
+    <div class="field" style="flex:1;min-width:240px"><label>Status board URL</label><input name="radio_url" class="mono small" value="{{ mir.radio_url }}"></div>
+    <div class="field"><label>Warn after no radio traffic for (min)</label><input name="radio_quiet_min" type="number" min="10" value="{{ mir.radio_quiet_min }}" style="width:110px"></div>
+  </div>
 
   <div class="row">
     <button class="primary" type="submit" name="action" value="save">Save</button>

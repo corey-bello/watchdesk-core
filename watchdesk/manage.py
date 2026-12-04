@@ -696,6 +696,16 @@ def integrations():
             db.commit()
             flash("Token revoked.")
             return redirect(url_for("manage.integrations"))
+        if f.get("action") == "public_url":
+            url = f.get("public_url", "").strip().rstrip("/")
+            if url and not url.startswith("https://"):
+                flash("The public address must start with https://")
+            else:
+                set_setting("public_url", url)
+                audit(actor(), "public_url_set", url or "(none)")
+                db.commit()
+                flash("Saved.")
+            return redirect(url_for("manage.integrations"))
         set_setting("groupme_enabled", "1" if f.get("groupme_enabled") else "0")
         for k in ("groupme_staffing_bot", "groupme_incident_bot", "groupme_prefix"):
             set_setting(k, f.get(k, "").strip())
@@ -705,6 +715,7 @@ def integrations():
         set_setting("mirror_user", f.get("mirror_user", "").strip())
         set_setting("radio_enabled", "1" if f.get("radio_enabled") else "0")
         set_setting("radio_url", f.get("radio_url", "").strip())
+        set_setting("radio_quiet_min", str(max(10, int(f.get("radio_quiet_min") or 60))))
         if f.get("mirror_password"):  # blank = keep the saved one
             set_setting("mirror_password", f["mirror_password"])
         audit(actor(), "integrations_saved", "GroupMe, mirror")
@@ -746,8 +757,26 @@ def _integrations_ctx():
     mir["radio_enabled"] = get_setting("radio_enabled", "0")
     mir["radio_url"] = get_setting("radio_url", "http://192.168.1.111:5050/api/unit_status")
     mir["radio_error"] = get_setting("radio_last_error", "")
+    from . import radio as radio_mod
+    import time as _time
+    mir["radio_health"] = radio_mod.health()
+    mir["radio_quiet_min"] = get_setting("radio_quiet_min", "60")
+    heard = float(get_setting("radio_last_heard", "0") or 0)
+    mir["radio_heard"] = f"{int((_time.time() - heard) // 60)} min ago" if heard else ""
     tokens = get_db().execute("SELECT * FROM api_tokens WHERE revoked = 0 ORDER BY id").fetchall()
-    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None}
+    url = get_setting("public_url", "")
+    qr = ""
+    if url:
+        import io
+        import qrcode
+        import qrcode.image.svg
+        buf = io.BytesIO()
+        qrcode.make(url + "/me/notifications", image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=1).save(buf)
+        qr = buf.getvalue().decode()
+        qr = qr[qr.find("<svg"):].replace("<svg ", '<svg style="width:100%;height:100%" ', 1)
+    d = get_db().execute("SELECT COUNT(*) n, COUNT(DISTINCT user_id) u FROM devices").fetchone()
+    phone = {"public_url": url, "qr": qr, "devices": d["n"], "users": d["u"]}
+    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None, "phone": phone}
 
 
 # ---------------------------------------------------------------- audit

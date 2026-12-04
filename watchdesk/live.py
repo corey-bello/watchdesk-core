@@ -160,9 +160,16 @@ def build():
         "calls": calls_out,
         "recent": recent,
         "today": {"calls": today["n"] or 0, "direct": today["d"] or 0},
+        "radio": _radio(),
         "can_edit": role_at_least("officer"),
         "unit_codes": [u.code for u in units],
     }
+
+
+def _radio():
+    from . import radio
+    h = radio.health()
+    return {"state": h["state"], "short": h["short"], "text": h["text"]}
 
 
 @bp.route("/live")

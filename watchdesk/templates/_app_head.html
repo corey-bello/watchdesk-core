@@ -1,0 +1,7 @@
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ (station.short_name or station.name) if station else 'Watch Desk' }}">
+<meta name="theme-color" content="{{ station.color_primary if station and station.color_primary else '#0b2545' }}">

@@ -124,3 +124,8 @@ table.hist td { vertical-align: top; }
   table.hist td { display: block; border: 0; padding: 0; }
   table.hist td:nth-child(n+3) { grid-column: 1 / -1; }
 }
+
+/* phone */
+.narrowish { max-width: 620px; }
+.prefrow input { flex: none; width: 20px; height: 20px; margin: 0; }
+.prefrow { align-items: center; display: flex; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--surface2); font-size: 15px; color: var(--text); font-weight: 500; }

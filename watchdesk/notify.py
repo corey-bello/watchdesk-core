@@ -1,7 +1,7 @@
 """Notifier: events go out through outputs.
 
-Today: GroupMe (two destinations: staffing group, incident group).
-Later: web push, email. Each message kind has a destination setting.
+GroupMe (two destinations: staffing group, incident group) and web push
+to installed phones (push.py, per user). Later: email. Each message kind has a destination setting.
 
 Bot IDs live in the settings table, entered on Manage → Integrations.
 """
@@ -24,6 +24,7 @@ DESTINATIONS = {
     "standby": "incident",
     "test": "staffing",
     "test_incident": "incident",
+    "system": None,   # radio monitor offline / back: phones only (My notifications), not GroupMe
 }
 
 
@@ -50,10 +51,18 @@ def send(kind, text, wait=False):
     Normally fire-and-forget on a background thread so a slow GroupMe never
     holds up a page or an incoming webhook. wait=True is for the test button.
     """
+    if kind not in ("test", "test_incident"):
+        try:
+            from . import push
+            push.send(kind, text)   # phones, per each user's choices; never blocks or breaks GroupMe
+        except Exception:
+            pass
     cfg = groupme_config()
     if not cfg["enabled"]:
         return False, "GroupMe is off"
     dest = DESTINATIONS.get(kind, "incident")
+    if dest is None:
+        return False, "phones only"
     bot = cfg["staffing_bot"] if dest == "staffing" else cfg["incident_bot"]
     if not bot:
         return False, f"No bot set for the {dest} group"

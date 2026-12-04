@@ -14,7 +14,7 @@ from flask import Flask, g, redirect, request, session, url_for
 
 from . import db
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 
 def _secret_key(data_dir):
@@ -25,6 +25,25 @@ def _secret_key(data_dir):
         os.chmod(path, 0o600)
     with open(path) as f:
         return f.read().strip()
+
+
+class FromTunnel:
+    """Requests that arrive through the Cloudflare tunnel come from cloudflared on this
+    machine (127.0.0.1). Only for those, take the real visitor IP (CF-Connecting-IP) and
+    https from the headers, so login rate limits and HTTPS-only features work.
+    Anyone on the LAN connecting directly can't fake these headers."""
+    def __init__(self, app):
+        self.app = app
+
+    def __call__(self, environ, start_response):
+        if environ.get("REMOTE_ADDR") in ("127.0.0.1", "::1"):
+            ip = environ.get("HTTP_CF_CONNECTING_IP") or (environ.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip())
+            if ip:
+                environ["REMOTE_ADDR"] = ip
+            if environ.get("HTTP_X_FORWARDED_PROTO") == "https":
+                environ["wsgi.url_scheme"] = "https"
+            environ["watchdesk.tunnel"] = True
+        return self.app(environ, start_response)
 
 
 def create_app(test_config=None):
@@ -41,7 +60,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_NAME="watchdesk_session",
-        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+        PERMANENT_SESSION_LIFETIME=timedelta(days=90),  # phones stay signed in; renewed on each visit
         VERSION=__version__,
     )
     if test_config:
@@ -50,17 +69,20 @@ def create_app(test_config=None):
     db.migrate(app.config["DB_PATH"])
     app.teardown_appcontext(db.close_db)
 
-    from . import api, auth, history, live, manage
+    app.wsgi_app = FromTunnel(app.wsgi_app)
+
+    from . import api, auth, history, live, manage, phone
     app.register_blueprint(live.bp)
     app.register_blueprint(auth.bp)
     app.register_blueprint(manage.bp)
     app.register_blueprint(api.bp)
     app.register_blueprint(history.bp)
+    app.register_blueprint(phone.bp)
 
     @app.before_request
     def first_run_and_csrf():
         auth.load_user()
-        if request.endpoint in ("static", "api.health"):
+        if request.endpoint in ("static", "api.health", "phone.manifest", "phone.service_worker", "phone.icon"):
             return None
         needs_setup = db.get_db().execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
         if needs_setup and request.endpoint != "auth.setup":
@@ -68,6 +90,16 @@ def create_app(test_config=None):
         if request.method == "POST" and not request.path.startswith("/api/"):
             auth.check_csrf()
         return None
+
+    @app.after_request
+    def security_headers(resp):
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "same-origin")
+        if request.is_secure:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        if not request.path.startswith("/live") or "k" not in request.args:
+            resp.headers.setdefault("X-Frame-Options", "DENY")
+        return resp
 
     @app.context_processor
     def inject():

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}My notifications{% endblock %}
+{% block body %}
+<h1>My notifications</h1>
+<p class="lede">Get pushes on your phone from the Watch Desk app. Active911 is still the dispatch alert: this is for staffing, standby and who's riding.</p>
+
+<div class="card narrowish" id="setup">
+  <h2 style="margin-top:0">This phone</h2>
+  {% if not secure %}
+  <div class="error">Notifications only work over HTTPS. Open Watch Desk at its https:// address (not the station IP) to set up this phone.</div>
+  {% endif %}
+  <div id="ios-help" class="note small" style="display:none;margin-bottom:12px">
+    <b>iPhone:</b> first add Watch Desk to your home screen: tap <b>Share</b> → <b>Add to Home Screen</b>, then open it from the home screen icon and come back to this page. iPhones only allow notifications from home-screen apps (iOS 16.4 or newer).
+  </div>
+  <p id="state" class="small muted">Checking this phone…</p>
+  <div class="row">
+    <button class="primary" id="enable" style="display:none">Turn on notifications</button>
+    <button id="test" style="display:none">Send a test</button>
+    <button id="disable" class="link" style="display:none">Turn off on this phone</button>
+  </div>
+  <p id="msg" class="small" style="margin-bottom:0"></p>
+</div>
+
+<form method="post" class="card narrowish" style="margin-top:20px">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <h2 style="margin-top:0">What to send me</h2>
+  {% for k, label, _d in kinds %}
+  <label class="check prefrow"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if prefs[k] }}> {{ label }}</label>
+  {% endfor %}
+  <button class="primary" type="submit" style="margin-top:12px">Save</button>
+  <p class="muted small" style="margin-bottom:0">Applies to all your phones.</p>
+</form>
+
+{% if devices %}
+<div class="card narrowish" style="margin-top:20px">
+  <h2 style="margin-top:0">My phones</h2>
+  <table><tbody>{% for d in devices %}<tr>
+    <td>{{ d.label }}<div class="muted small">added {{ d.created_at[:10] }}{% if d.last_ok %} · last push {{ d.last_ok[5:16] }} UTC{% endif %}</div>
+      {% if d.last_error %}<div class="small" style="color:var(--red)">{{ d.last_error }}</div>{% endif %}</td>
+    <td style="text-align:right"><form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="device_id" value="{{ d.id }}"><button class="link" name="action" value="remove">Remove</button></form></td>
+  </tr>{% endfor %}</tbody></table>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  const KEY = "{{ public_key }}", CSRF = document.querySelector('meta[name=csrf]').content;
+  const $ = id => document.getElementById(id);
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const label = ios ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android' : 'Browser';
+  const say = (t, bad) => { $('msg').textContent = t; $('msg').style.color = bad ? 'var(--red)' : 'var(--green)'; };
+  const post = (u, b) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF': CSRF},
+                                     body: JSON.stringify(b || {})}).then(r => r.json());
+  const b64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4);
+                     return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+  async function show() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      if (ios && !standalone) { $('ios-help').style.display = ''; $('state').textContent = 'Add to your home screen first (see above).'; }
+      else { $('state').textContent = 'This browser can\'t get push notifications.'; }
+      return;
+    }
+    const reg = await navigator.serviceWorker.register('/sw.js', {scope: '/'});
+    await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (Notification.permission === 'denied') {
+      $('state').textContent = 'Notifications are blocked for Watch Desk in this phone\'s settings. Allow them there, then reload.'; return;
+    }
+    $('state').textContent = sub ? 'Notifications are on for this phone.' : 'Notifications are off for this phone.';
+    $('enable').style.display = sub ? 'none' : '';
+    $('test').style.display = $('disable').style.display = sub ? '' : 'none';
+    return reg;
+  }
+  $('enable').onclick = async () => {
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') return say('Notifications weren\'t allowed.', true);
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64(KEY)});
+      const r = await post('/api/push/subscribe', {subscription: sub.toJSON(), label});
+      say(r.ok ? 'On. Sending a test…' : 'Couldn\'t save.', !r.ok);
+      if (r.ok) { const t = await post('/api/push/test', {endpoint: sub.endpoint}); say(t.detail, !t.ok); }
+      show();
+    } catch (e) { say('Couldn\'t turn on: ' + e.message, true); }
+  };
+  $('test').onclick = async () => {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    const t = await post('/api/push/test', {endpoint: sub && sub.endpoint}); say(t.detail, !t.ok);
+  };
+  $('disable').onclick = async () => {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) { await post('/api/push/unsubscribe', {endpoint: sub.endpoint}); await sub.unsubscribe(); }
+    say('Off for this phone.'); show();
+  };
+  show().catch(e => { $('state').textContent = 'Couldn\'t check this phone: ' + e.message; });
+})();
+</script>
+{% endblock %}

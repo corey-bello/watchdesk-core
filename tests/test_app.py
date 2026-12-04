@@ -591,3 +591,85 @@ def test_crew_not_moved_to_other_unit_on_same_call(client, monkeypatch):
     on_s442 = d.execute("SELECT COUNT(*) n FROM assignments WHERE unit_code = 'S442'").fetchone()["n"]
     d.close()
     assert units == {"E441"} and on_s442 == 0
+
+
+def test_phone_app_and_push(client, monkeypatch):
+    tok = setup_admin(client)
+    m = client.get("/manifest.webmanifest").get_json()
+    assert m["start_url"] == "/live" and m["display"] == "standalone"
+    assert client.get("/sw.js").status_code == 200 and b"showNotification" in client.get("/sw.js").data
+    png = client.get("/icon-192.png")
+    assert png.status_code == 200 and png.data[:4] == b"\x89PNG"
+    page = client.get("/me/notifications").get_data(as_text=True)
+    assert "Turn on notifications" in page
+    key = re.search(r'const KEY = "([^"]+)"', page).group(1)
+    import base64
+    assert len(base64.urlsafe_b64decode(key + "==")) == 65     # uncompressed P-256 public key
+    # subscribe (needs CSRF)
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "x", "auth": "y"}}
+    assert client.post("/api/push/subscribe", json={"subscription": sub}).status_code == 400
+    r = client.post("/api/push/subscribe", json={"subscription": sub, "label": "Android"}, headers={"X-CSRF": tok})
+    assert r.get_json()["ok"]
+    sent = []
+    import watchdesk.push as P
+    monkeypatch.setattr(P, "_deliver", lambda subs, payload, ttl, urg, pem, contact, res:
+                        [sent.append((s["endpoint"], payload)) or res.append((s["id"], "ok", "")) for s in subs])
+    t = client.post("/api/push/test", json={}, headers={"X-CSRF": tok}).get_json()
+    assert t["ok"] and sent[-1][1]["title"].endswith("Test")
+    # prefs: dispatch on by default, clear off; notifier routes to push even with GroupMe off
+    from watchdesk import notify
+    with client.application.app_context():
+        sent.clear()
+        notify.send("dispatch", "🟢 Hereford direct with E441")
+        notify.send("clear", "E441 clear")
+        import time; time.sleep(0.3)
+    assert [p["body"] for _e, p in sent] == ["🟢 Hereford direct with E441"]
+    # turning dispatch off
+    client.post("/me/notifications", data={"csrf": tok, "clear": "1"})
+    with client.application.app_context():
+        sent.clear()
+        notify.send("dispatch", "x"); notify.send("clear", "E441 clear")
+        time.sleep(0.3)
+    assert [p["body"] for _e, p in sent] == ["E441 clear"]
+    # tunnel: real IP + https only when the request comes from cloudflared on localhost
+    r = client.get("/login", headers={"X-Forwarded-Proto": "https"}, environ_base={"REMOTE_ADDR": "127.0.0.1"})
+    assert "Strict-Transport-Security" in r.headers
+    r = client.get("/login", headers={"X-Forwarded-Proto": "https"}, environ_base={"REMOTE_ADDR": "192.168.1.50"})
+    assert "Strict-Transport-Security" not in r.headers
+    # QR on Integrations
+    client.post("/manage/integrations", data={"csrf": tok, "action": "public_url", "public_url": "https://desk.example.org"})
+    assert "<svg" in client.get("/manage/integrations").get_data(as_text=True)
+
+
+def test_radio_health(client, monkeypatch):
+    tok = setup_admin(client)
+    import time
+    from watchdesk import radio, notify
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda kind, text, **kw: sent.append((kind, text)) or (True, ""))
+    with client.application.app_context():
+        from watchdesk.db import set_setting, get_db
+        assert radio.health()["state"] == "off"
+        set_setting("radio_enabled", "1"); set_setting("radio_url", "http://x")
+        now = time.time()
+        set_setting("radio_last_ok", str(now - 5))
+        assert radio.health(now)["state"] == "ok"
+        set_setting("radio_last_ok", str(now - 400))
+        h = radio.health(now)
+        assert h["state"] == "down" and "6 min" in h["text"]
+        radio.check_alert(now)
+        radio.check_alert(now)
+        assert [k for k, _ in sent] == ["system"] and "offline" in sent[0][1]
+        set_setting("radio_last_ok", str(now))
+        radio.heard(now - 3 * 3600)
+        assert radio.health(now)["state"] == "quiet"
+        radio.heard(now)
+        radio.check_alert(now)
+        assert "back" in sent[-1][1]
+        get_db().commit()
+    d = client.get("/api/live").get_json()
+    assert d["radio"]["state"] in ("ok", "down")
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    assert client.post("/api/in/radio_heartbeat", json={}, headers=H).get_json()["ok"]
+    assert client.post("/api/in/radio_heartbeat", json={}).status_code == 401
