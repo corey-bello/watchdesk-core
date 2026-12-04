@@ -71,6 +71,7 @@ def test_call():
             db.execute("DELETE FROM assignments WHERE call_id = ?", (cid,))
             db.execute("DELETE FROM calls WHERE id = ?", (cid,))
         db.execute("DELETE FROM assignments WHERE unit_code = '_station'")
+        set_setting("dismissed_calls", "[]")
         audit(actor(), "test_calls_cleared", str(len(ids)))
         db.commit()
         crews_mod.recompute()

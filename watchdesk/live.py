@@ -100,7 +100,10 @@ def build():
 
     # Active calls: calls that units are out on.
     out = crews.units_out(db)
-    dismissed = set(json.loads(get_setting("dismissed_calls", "[]") or "[]"))
+    # Dismissed calls are remembered by id + time received, so a reused id never hides a new call.
+    dismissed_keys = set(json.loads(get_setting("dismissed_calls", "[]") or "[]"))
+    dismissed = {r["id"] for r in db.execute("SELECT id, received_at FROM calls")
+                 if f"{r['id']}|{r['received_at']}" in dismissed_keys}
     active = {}
     for code, ustatus, call, _k in out:
         if call is None or call["id"] in dismissed:
@@ -237,8 +240,11 @@ def dismiss(cid):
     if role_at_least("member"):
         from .auth import check_csrf
         check_csrf()
-    d = json.loads(get_setting("dismissed_calls", "[]") or "[]")
-    d = (d + [cid])[-50:]
+    row = get_db().execute("SELECT received_at FROM calls WHERE id = ?", (cid,)).fetchone()
+    if not row:
+        abort(404)
+    d = [x for x in json.loads(get_setting("dismissed_calls", "[]") or "[]") if isinstance(x, str)]
+    d = (d + [f"{cid}|{row['received_at']}"])[-50:]
     set_setting("dismissed_calls", json.dumps(d))
     get_db().commit()
     return jsonify(ok=True)

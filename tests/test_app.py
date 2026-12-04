@@ -515,3 +515,14 @@ def test_two_test_calls_split_and_timer(client, monkeypatch):
     assert all(c["elapsed"] < 30 for c in d["calls"])   # dispatch time is station local, not UTC
     client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"]})
     assert len(client.get("/api/live").get_json()["calls"]) == 3
+
+
+def test_dismissed_id_reuse(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"]})
+    cid = client.get("/api/live").get_json()["calls"][0]["id"]
+    client.post(f"/api/calls/{cid}/dismiss", headers={"X-CSRF": tok})
+    assert client.get("/api/live").get_json()["calls"] == []
+    client.post("/calls/test", data={"csrf": tok, "action": "clear"})
+    client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"]})
+    assert len(client.get("/api/live").get_json()["calls"]) == 1
