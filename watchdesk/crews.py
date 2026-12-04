@@ -464,6 +464,10 @@ def standby_roster(present_ids, by, source):
                        "VALUES (?,?,?, 'Crew', 'confirmed', 'standby', ?)", (runs[0]["call_id"], unit, m, by))
         db.commit()
         total = len(riders(db, runs[0]["call_id"], unit))
+        if total == 0:
+            # Nobody left and nobody named: no crew info, so don't record a count of 0.
+            recompute()
+            return f"{len(present)} in station"
         set_count(unit, total, "standby" if source != "officer" else "officer", by)
         return f"{unit}: {total} on board ({len(gone)} from the standby list)"
     recompute()

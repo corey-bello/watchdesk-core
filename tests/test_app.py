@@ -899,3 +899,16 @@ def test_live_reports_version_for_reload(client, monkeypatch):
     from watchdesk import __version__
     assert client.get("/api/live").get_json()["version"] == __version__
     assert f'const BUILD = "{__version__}"' in client.get("/live").get_data(as_text=True)
+
+
+def test_roster_everyone_present_sets_no_zero_count(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    call("SFRESD - STRUC FIRE", "E441", ["K1", "K3", "K4", "K5"])
+    H = {"X-CSRF": tok}
+    c = client.get("/api/live").get_json()["calls"][0]
+    client.post("/api/run/enroute", json={"unit": "E441", "call_id": c["id"]}, headers=H)
+    d = client.get("/api/live").get_json()
+    present = [p["id"] for p in d["in_station"]]
+    assert client.post("/api/standby/roster", json={"present": present}, headers=H).get_json()["ok"]
+    run = client.get("/api/live").get_json()["calls"][0]["units"][0]
+    assert run["count"] is None     # nobody left and nobody named: not "short with 0"

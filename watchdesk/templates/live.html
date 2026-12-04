@@ -297,11 +297,10 @@ function callView(c, compact){
       ${u.crew.map(p => personButton(p, `<small>on ${esc(u.unit)}</small>`)).join('')}
       ${u.count != null && u.crew.length < u.count ? `<small style="color:var(--muted);padding:4px 0">+${u.count - u.crew.length} not named</small>` : ''}`).join('');
   const sb = data.standby.status;
-  const canRoster = ME().can_report && !KIOSK && data.runs.length && data.in_station.length;
+  const canCheck = !KIOSK && data.runs.length && ((ME().can_report && data.in_station.length) || (sb==='pending' && data.can_edit));
   const standby = `<div class="u" style="color:var(--muted)">${sb==='none'?'In station':'Standby'} ${sb==='confirmed'?'<span style="color:var(--green)">· crew confirmed</span>':sb==='pending'?'<span style="color:var(--yellow)">· crew pending</span>':sb==='waiting'?`<span>· ${esc(data.standby.text.replace('Standby: ', ''))}</span>`:''}</div>
       ${data.in_station.map(p => personButton(p, `<small>${esc(p.roles)}</small>`)).join('') || '<small style="color:var(--muted)">Nobody</small>'}
-      ${canRoster ? '<button style="justify-content:center;background:var(--surface2)" onclick="rosterDialog()">Confirm who\'s still in station</button>' : ''}
-      ${sb==='pending' && data.can_edit ? '<button style="justify-content:center;background:var(--surface2)" onclick="confirmStandby()">Confirm standby crew</button>' : ''}`;
+      ${canCheck ? '<button style="justify-content:center;background:var(--surface2)" onclick="standbyCheck()">Check standby ›</button>' : ''}`;
   const title = c.description.split(' - ').slice(1).join(' · ') || c.code;
   return `<div class="call"><div style="display:flex;flex-direction:column;min-width:0">
       ${compact ? `<div style="display:flex;justify-content:space-between;gap:8px"><span class="mono" style="color:var(--pink);font-weight:700">${esc(c.box||'')}</span><button class="btn" onclick="dismissCall(${c.id})">Dismiss</button></div>` : ''}
@@ -418,20 +417,45 @@ function sendCrew(unit){
   const member_ids = [...document.querySelectorAll('#moveBtns input:checked')].map(i => +i.value);
   closeMove(); post('/api/run/crew', {unit, member_ids});
 }
-function rosterDialog(){
+// Standby check: step 1 = who's still in station, step 2 = result (+ officer override if short).
+function standbyCheck(){
+  if(!(ME().can_report && data.in_station.length)) return standbyResult();
   const d = document.getElementById('move');
-  document.getElementById('moveTitle').textContent = 'Who is still in station?';
+  document.getElementById('moveTitle').textContent = 'Step 1 of 2 · Who is still in station?';
   const one = data.runs.length === 1 ? data.runs[0].unit : null;
   document.getElementById('moveBtns').innerHTML = `<small style="color:var(--muted)">Untick anyone who left${one ? ` (they'll be recorded on ${esc(one)})` : ''}.</small>`
     + data.in_station.map(p => `<label class="tick"><input type="checkbox" value="${p.id}" checked> ${esc(p.name)}</label>`).join('')
-    + `<button class="btn" style="background:var(--green);color:#000" onclick="sendRoster()">Save</button>`;
-  d.showModal();
+    + `<button class="btn" style="background:var(--green);color:#000" onclick="sendRoster()">Next ›</button>`;
+  if(!d.open) d.showModal();
 }
-function sendRoster(){
+async function sendRoster(){
   const present = [...document.querySelectorAll('#moveBtns input:checked')].map(i => +i.value);
-  closeMove(); post('/api/standby/roster', {present});
+  document.getElementById('moveBtns').innerHTML = '<small style="color:var(--muted)">Checking…</small>';
+  try { await api('/api/standby/roster', {present}); } catch(e){ closeMove(); alertBox('Not saved (' + e.message + ').'); return; }
+  await load(); standbyResult();
 }
-async function confirmStandby(){ await api('/api/standby/confirm', {}); load(); }
+function standbyResult(){
+  const d = document.getElementById('move'), sb = data.standby, n = data.in_station_count;
+  const step = ME().can_report && data.in_station.length ? 'Step 2 of 2 · ' : '';
+  let body;
+  if(sb.status === 'confirmed'){
+    document.getElementById('moveTitle').textContent = step + 'Standby covered';
+    body = `<div style="font-size:18px;color:var(--green)">${esc(sb.text.replace(/^🟢 /, ''))}</div><small style="color:var(--muted)">${n} in station. Nothing else to do.</small>`;
+  } else if(sb.status === 'waiting'){
+    document.getElementById('moveTitle').textContent = step + 'Waiting on a crew count';
+    body = `<small style="color:var(--muted)">${esc(sb.text)}. Tap the unit's crew count, or standby works it out after 2 minutes.</small>`;
+  } else {
+    document.getElementById('moveTitle').textContent = step + 'Standby is short';
+    body = `<div style="font-size:18px;color:var(--yellow)">The ${n} in station can't staff another unit.</div>`
+      + (data.can_edit ? `<small style="color:var(--muted)">Covered anyway (people on the way in, mutual aid)? Confirm it. Otherwise leave it pending.</small>
+          <button class="btn" style="background:var(--green);color:#000" onclick="confirmStandby()">Covered anyway · confirm standby</button>
+          <button class="btn" onclick="closeMove()">Leave pending</button>`
+        : `<small style="color:var(--muted)">An officer can confirm standby if more help is coming.</small>`);
+  }
+  document.getElementById('moveBtns').innerHTML = body + (sb.status === 'pending' && data.can_edit ? '' : `<button class="btn" onclick="closeMove()">Done</button>`);
+  if(!d.open) d.showModal();
+}
+async function confirmStandby(){ closeMove(); await api('/api/standby/confirm', {}); load(); }
 async function dismissCall(id){ await api('/api/calls/'+id+'/dismiss', {}); load(); }
 async function toggleDuty(code, duty){
   const next = duty === 'on_duty' ? 'off_duty' : 'on_duty';
