@@ -138,7 +138,7 @@ def test_mirror_sync(client, monkeypatch):
         content_type="multipart/form-data")
     remote = {"K2": {"id": "K2", "displayName": "R. Campion"}, "K3": {"id": "K3"},
               "K4": {"id": "K4"}, "K5": {"id": "K5"}, "ZZZ": {"id": "ZZZ", "displayName": "Ghost"}}
-    monkeypatch.setattr(mi, "fetch", lambda url, timeout=8: remote)
+    monkeypatch.setattr(mi, "fetch", lambda url, timeout=8, **kw: remote)
     r = client.post("/manage/integrations", data={"csrf": tok, "mirror_url": "http://x/roster",
         "mirror_interval": "15", "action": "mirror_now"}, follow_redirects=True)
     page = r.get_data(as_text=True)
