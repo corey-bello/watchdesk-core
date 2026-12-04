@@ -52,8 +52,10 @@ def staffing():
 @bp.route("/calls")
 @login_required("viewer")
 def calls_list():
+    from .clears import responded_summary
     rows = get_db().execute("SELECT * FROM calls ORDER BY id DESC LIMIT 100").fetchall()
-    return render_template("manage/calls.html", rows=rows, loads=json.loads)
+    responded = {r["id"]: responded_summary(r["id"]) for r in rows}
+    return render_template("manage/calls.html", rows=rows, loads=json.loads, responded=responded)
 
 
 # ---------------------------------------------------------------- call categories

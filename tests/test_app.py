@@ -255,3 +255,24 @@ def test_category_edit_roundtrip(client, monkeypatch):
     assert "Saved Renamed" in r.get_data(as_text=True)
     page = client.get("/manage/categories?code=ZZTOP").get_data(as_text=True)
     assert "Renamed" in page
+
+
+def test_clear_times(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    call("FIREARESD - FIRE ALARM", "E441,S442", ["K1", "K3"])
+
+    def clear(unit, e, c):
+        body = f"CodeMessaging message: call 1 unit {unit} loc X d 17:00:00 e {e} a 00:00:00 t 00:00:00 h 00:00:00 c {c} title FIRE ALARM"
+        return client.post("/api/in/cleartimes", json={"body": body}, headers=H).get_json()
+
+    assert "S442 cleared without responding" in clear("S442", "00:00:00", "17:10:00")["result"]
+    assert "E441 clear" in clear("E441", "17:02:00", "17:30:00")["result"]
+    page = client.get("/calls").get_data(as_text=True)
+    assert "<b>E441</b>" in page and "S442 cxl" in page   # E441 went, so S442 becomes cxl
+    assert "duplicate" in clear("E441", "17:02:00", "17:30:00")["result"]
+    # Nobody went, cleared within 3 min -> Cancelled
+    call("FIREARESD - FIRE ALARM", "E441", ["K1"])
+    assert "E441 cancelled" in clear("E441", "00:00:00", "17:02:00")["result"]
+    assert "ignored" in client.post("/api/in/cleartimes", json={"body": "hello"}, headers=H).get_json()["result"]

@@ -6,7 +6,7 @@
 {% if not rows %}<div class="note">No calls yet. They show up here once Node-RED sends a copy of each Active911 alert.</div>{% else %}
 <div class="tablewrap">
 <table>
-  <thead><tr><th>When</th><th>Box</th><th>Call</th><th>Address</th><th>Our units</th><th>Posted</th></tr></thead>
+  <thead><tr><th>When</th><th>Box</th><th>Call</th><th>Address</th><th>Our units</th><th>Responded</th><th>Posted</th></tr></thead>
   <tbody>
   {% for c in rows %}
   <tr>
@@ -15,6 +15,11 @@
     <td><b>{{ c.code }}</b><div class="muted small">{{ c.description[:60] }}</div></td>
     <td>{{ c.address }}<div class="muted small">{{ c.city }}</div></td>
     <td class="mono">{{ loads(c.our_units)|join(', ') or '—' }}</td>
+    <td class="mono">{% set rs = responded.get(c.id, []) %}{% set went = rs|selectattr(1, 'equalto', 'responded')|list %}
+      {% if not rs %}<span class="muted">—</span>
+      {% elif went %}{% for u, o in rs %}{% if o == 'responded' %}<b>{{ u }}</b>{% else %}<span class="muted small">{{ u }} cxl</span>{% endif %}{{ ' ' }}{% endfor %}
+      {% elif rs|selectattr(1, 'equalto', 'no_response')|list %}<span style="color:var(--red);font-weight:700">No response</span>
+      {% else %}<span class="muted">Cancelled</span>{% endif %}</td>
     <td class="small" style="white-space:pre-line">{{ c.check_text or 'Not ours: nothing posted' }}</td>
   </tr>
   {% endfor %}

@@ -102,3 +102,17 @@ def in_active911():
         abort(400, "Send the Active911 JSON")
     cid, created, text = calls.handle(body)
     return jsonify(ok=True, call_id=cid, new=created, posted=text)
+
+
+@bp.route("/in/cleartimes", methods=["POST"])
+def in_cleartimes():
+    """Copy of the CodeMessaging clear-times email text. Body: {"body": "<email text>"}"""
+    if not _token_ok("input"):
+        abort(401)
+    from . import clears
+    data = request.get_json(silent=True) or {}
+    text = data.get("body") if isinstance(data, dict) else None
+    if not isinstance(text, str):
+        abort(400, "Send {\"body\": \"...\"}")
+    cid, result = clears.handle(text)
+    return jsonify(ok=True, clear_id=cid, result=result)
