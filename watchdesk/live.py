@@ -161,9 +161,28 @@ def build():
         "recent": recent,
         "today": {"calls": today["n"] or 0, "direct": today["d"] or 0},
         "radio": _radio(),
+        "clock": _clock(on_duty, ranks),
         "can_edit": role_at_least("officer"),
         "unit_codes": [u.code for u in units],
     }
+
+
+def _clock(on_duty, ranks):
+    """Clock buttons: only when Watch Desk keeps its own roster, and never on kiosk screens."""
+    from flask import g
+    from . import clock
+    u = g.get("user")
+    if clock.mode() != "own" or not u:
+        return None
+    on_ids = {r["id"] for r in on_duty}
+    me = None
+    if u["member_id"] and role_at_least("member"):
+        me = {"member_id": u["member_id"], "on_duty": u["member_id"] in on_ids}
+    cands = []
+    if role_at_least("officer"):
+        rows = get_db().execute("SELECT * FROM members WHERE active = 1 ORDER BY last, first").fetchall()
+        cands = [{"id": r["id"], "name": repo.display_name(r, ranks)} for r in rows if r["id"] not in on_ids]
+    return {"me": me, "others": role_at_least("officer"), "candidates": cands}
 
 
 def _radio():

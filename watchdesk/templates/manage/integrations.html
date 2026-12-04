@@ -46,6 +46,33 @@
   </div>{% endif %}
 </div>
 
+<div class="card" style="max-width:760px;margin-bottom:20px;{{ 'border-left:4px solid var(--green)' if roster.mode == 'own' }}">
+  <h2 style="margin-top:0">Who keeps the on-duty list</h2>
+  <form method="post" style="margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="roster_source">
+    <label class="check prefrow"><input type="radio" name="roster_source" value="mirror" {{ 'checked' if roster.mode == 'mirror' }}>
+      <span><b>Node-RED</b> (shadow mode). Watch Desk copies Node-RED's roster every few seconds. Clock buttons are hidden.</span></label>
+    <label class="check prefrow"><input type="radio" name="roster_source" value="own" {{ 'checked' if roster.mode == 'own' }}>
+      <span><b>Watch Desk</b> (cutover phase 1). Timeclock emails, and members / officers on the station screen or phone, clock people in and out here. Node-RED's roster is only compared, never copied.</span></label>
+    <button class="primary" type="submit" style="margin-top:12px">Save</button>
+  </form>
+  <div class="small" style="margin-top:14px">
+    <b>Last timeclock email:</b> {% if roster.timeclock %}{{ roster.timeclock.local_time or roster.timeclock.at }} · fob {{ roster.timeclock.fob }} · {{ roster.timeclock.direction|upper }}{% else %}<span class="muted">none yet (add the Node-RED copy node off the Times output)</span>{% endif %}
+  </div>
+  {% if roster.mode == 'own' %}
+  <div class="small" style="margin-top:10px"><b>Compared with Node-RED</b> {% if roster.diff %}<span class="muted">· {{ roster.diff.at }}</span>{% endif %}
+    {% if not roster.diff %}<span class="muted">· waiting for the first compare (needs "Copy on-duty list" on, below)</span>
+    {% elif not roster.diff.only_node_red and not roster.diff.only_watch_desk %}<div class="s-staffed" style="margin-top:4px">Same people on duty in both.</div>
+    {% else %}
+      {% if roster.diff.only_node_red %}<div style="margin-top:4px;color:var(--yellow)">On duty in Node-RED only: {{ roster.diff.only_node_red|join(', ') }}</div>{% endif %}
+      {% if roster.diff.only_watch_desk %}<div style="margin-top:4px;color:var(--yellow)">On duty in Watch Desk only: {{ roster.diff.only_watch_desk|join(', ') }}</div>{% endif %}
+      <div class="muted" style="margin-top:4px">Usually a GroupMe /in /out or Ops-dashboard clock that only reached Node-RED. Clock them in Watch Desk too.</div>
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="small" style="margin-top:10px"><a href="{{ url_for('history.parity') }}">Parity: Node-RED's call posts vs Watch Desk's ›</a></div>
+</div>
+
 <form method="post" class="card" style="max-width:760px">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <h2 style="margin-top:0">GroupMe</h2>
@@ -62,7 +89,7 @@
   <h2>Pull who's on duty from the old system (shadow mode)</h2>
   <p class="muted small" style="margin-top:0">Only needed if Node-RED isn't pushing its list here (Input tokens above). Reads the old on-duty list every few seconds; needs Node-RED's HTTP page login.</p>
   <div class="row" style="margin-bottom:14px">
-    <label class="check"><input type="checkbox" name="mirror_enabled" value="1" {{ 'checked' if mir.enabled == '1' }}> Copy on-duty list</label>
+    <label class="check"><input type="checkbox" name="mirror_enabled" value="1" {{ 'checked' if mir.enabled == '1' }}> Read Node-RED's on-duty list ({{ 'compare only' if roster.mode == 'own' else 'copy it' }})</label>
   </div>
   <div class="grid2">
     <div class="field" style="grid-column: span 2"><label>Old system roster URL</label><input name="mirror_url" class="mono small" value="{{ mir.url }}"></div>

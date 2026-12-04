@@ -708,3 +708,55 @@ def test_bulk_logins(client, monkeypatch):
     d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
     d.execute("UPDATE members SET active = 0 WHERE losap = ?", (users[0],)); d.commit(); d.close()
     assert client.get("/live").status_code == 302
+
+
+def test_phase1_timeclock_clock_compare_parity(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    from watchdesk.clock import parse_timeclock
+    p = parse_timeclock("INOUT:frrio_us_md_bco_hereford:K3:IN\nNAME: x\nDT: 2026-12-03 15:07:45\n")
+    assert p == {"station": "frrio_us_md_bco_hereford", "fob": "K3", "direction": "in", "local_time": "2026-12-03 15:07:45"}
+    body = {"body": "INOUT:hereford:K3:IN\nDT: 2026-12-03 15:07:45"}
+    # mirror mode: seen, not applied; clock buttons refused
+    r = client.post("/api/in/timeclock", json=body, headers=H).get_json()
+    assert "follows Node-RED" in r["result"] and r["mode"] == "mirror"
+    assert client.post("/api/clock", json={"member_id": 1, "direction": "in"}, headers={"X-CSRF": tok}).get_json()["ok"] is False
+    assert client.get("/api/live").get_json()["clock"] is None
+    # switch to own roster
+    client.post("/manage/integrations", data={"csrf": tok, "action": "roster_source", "roster_source": "own"})
+    client.post("/api/in/roster", json={"roster": [{"id": "K1"}]}, headers=H)   # own mode: compared, not applied
+    assert client.get("/api/live").get_json()["in_station"] == []
+    r = client.post("/api/in/timeclock", json=body, headers=H).get_json()
+    assert r["result"] == "Greg Lang clocked in"
+    assert client.post("/api/in/timeclock", json={"body": "INOUT:h:ZZZ:IN"}, headers=H).get_json()["result"] == "fob ZZZ not in the roster"
+    live = client.get("/api/live").get_json()
+    assert [p["name"] for p in live["in_station"]] == ["G. Lang"] and live["clock"]["others"]
+    # officer (admin) clocks Ryan in from the station screen, then out
+    from watchdesk.db import connect
+    import os
+    d = connect(os.path.join(client.application.config["DATA_DIR"], "watchdesk.db"))
+    ryan = d.execute("SELECT id FROM members WHERE losap = '1001'").fetchone()["id"]
+    d.close()
+    assert any(c["id"] == ryan for c in live["clock"]["candidates"])
+    assert client.post("/api/clock", json={"member_id": ryan, "direction": "in"}, headers={"X-CSRF": tok}).get_json()["ok"]
+    assert len(client.get("/api/live").get_json()["in_station"]) == 2
+    assert client.post("/api/clock", json={"member_id": ryan, "direction": "out"}, headers={"X-CSRF": tok}).get_json()["ok"]
+    assert client.post("/api/clock", json={"member_id": ryan, "direction": "in"}).status_code == 400   # no CSRF
+    # compare with Node-RED: Node-RED says K1 (Ryan) is on, Watch Desk has Greg
+    from watchdesk import mirror
+    with client.application.app_context():
+        from watchdesk.db import get_db
+        diff = mirror.compare(get_db(), {"K1": {"displayName": "R. Campion"}})
+    assert diff["only_node_red"] == ["Ryan Campion"] and diff["only_watch_desk"] == ["Greg Lang"]
+    assert "On duty in Node-RED only: Ryan Campion" in client.get("/manage/integrations").get_data(as_text=True)
+    # parity: Node-RED's KGC post matched to the call by code + time
+    call("TRBRD - TROUBLE BREATHING", "E441", ["K1", "K3"])
+    import time as _t
+    from watchdesk import parity
+    with client.application.app_context():
+        n = parity.apply_feed([{"sender_type": "bot", "created_at": int(_t.time()),
+                                "text": "🟡 Hereford's received, waiting on a driver. KGC ⚡ 672\n\n🚨 TRBRD - TROUBLE BREATHING"}])
+    assert n == 1
+    pg = client.get("/parity").get_data(as_text=True)
+    assert "Hereford&#39;s received" in pg and ("differ" in pg or "same" in pg)

@@ -21,6 +21,7 @@ MIGRATIONS = [
     "schema_v7.sql",  # v7: crews (assignments)
     "schema_v8.sql",  # v8: history (outcome overrides, riders per call)
     "schema_v9.sql",  # v9: phone devices + push preferences
+    "schema_v10.sql",  # v10: Node-RED verdict per call (parity)
 ]
 
 

@@ -239,3 +239,27 @@ def call(call_id):
     return render_template("history_call.html", row=row, c=c, outcomes=OUTCOMES, events=events,
                            members=[(m["id"], repo.display_name(m, ranks)) for m in members],
                            local=lambda t: local(t, tz, "%m/%d/%Y %H:%M:%S"))
+
+
+@bp.route("/parity")
+@login_required("viewer")
+def parity():
+    """Cutover check: Node-RED's call post vs Watch Desk's verdict, per real call."""
+    from . import parity as par
+    from .db import get_setting
+    tz = _tz()
+    start, end, lo, hi = _range(tz)
+    rows = get_db().execute("SELECT * FROM calls WHERE a911_id NOT LIKE 'test-%' AND our_units != '[]' "
+                            "AND received_at >= ? AND received_at < ? ORDER BY received_at DESC", (lo, hi)).fetchall()
+    out, counts = [], {"same": 0, "differ": 0, "missing": 0}
+    for c in rows:
+        wd = par.wd_verdict(c)
+        nr = c["nr_verdict"]
+        state = "missing" if not nr else ("same" if nr == wd else "differ")
+        counts[state] += 1
+        out.append({"c": c, "wd": wd, "nr": nr, "state": state,
+                    "wd_text": (c["check_text"] or "").split("\n")[0],
+                    "nr_text": (c["nr_text"] or "").split("\n")[0]})
+    return render_template("parity.html", rows=out, counts=counts, start=start, end=end,
+                           local=lambda t: local(t, tz), url=par.state_url(),
+                           last_ok=get_setting("parity_last_ok", ""), last_error=get_setting("parity_last_error", ""))

@@ -31,6 +31,8 @@ html,body{margin:0;height:100%;background:var(--ground);color:var(--text);font-f
 .hdr .clock{display:flex;align-items:baseline;gap:12px}
 .hdr .clock b{font-family:var(--mono);font-size:32px}
 .hdr .clock span{color:var(--muted);font-size:15px}
+.clockbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.clockbar .btn.go{background:var(--green);color:#000}
 .radio{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:600;color:var(--text2);background:rgba(0,0,0,.35);padding:5px 10px;border-radius:999px;white-space:nowrap}
 .radio i{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
 .radio em{font-style:normal}
@@ -205,9 +207,38 @@ function normal(){
   return `<div class="main"><div class="col-calls"><div class="label">Recent calls</div>
       <div class="recent"><span class="h">When</span><span class="h box">Box</span><span class="h">Call</span><span class="h addr">Address</span><span class="h">Responded</span>${rec}</div>
       <div class="stats"><span><b>${data.today.calls}</b> calls today</span><span><b>${data.today.direct}</b> direct</span></div></div>
-    <div class="col-people">${riding}<div class="label" style="margin-top:6px">${head}</div>
+    <div class="col-people">${clockBar()}${riding}<div class="label" style="margin-top:6px">${head}</div>
       <div class="people">${data.in_station.map(personRow).join('') || '<span class="r">Nobody</span>'}</div>
       ${sb === 'pending' && data.can_edit ? '<div><button class="btn" onclick="confirmStandby()">Confirm standby crew</button></div>' : ''}</div></div>`;
+}
+
+function clockBar(){
+  const c = data.clock; if(!c || KIOSK) return '';
+  const me = c.me ? `<button class="btn ${c.me.on_duty ? '' : 'go'}" onclick="clockMe('${c.me.on_duty ? 'out' : 'in'}')">${c.me.on_duty ? 'Clock me out' : 'Clock me in'}</button>` : '';
+  const other = c.others ? `<button class="btn" onclick="clockSomeone()">Clock someone in</button>` : '';
+  return (me || other) ? `<div class="clockbar">${me}${other}</div>` : '';
+}
+async function clockMe(dir){
+  try { const r = await api('/api/clock', {direction: dir}); if(!r.ok) alertBox(r.detail); } catch(e){ alertBox('Couldn\'t clock ' + dir + ' (' + e.message + ').'); } load();
+}
+function clockSomeone(){
+  const d = document.getElementById('move');
+  document.getElementById('moveTitle').textContent = 'Clock in';
+  const list = data.clock.candidates;
+  document.getElementById('moveBtns').innerHTML = `<input id="clockFind" placeholder="Search name" autocomplete="off" style="font-size:18px;padding:10px;border-radius:6px;border:1px solid var(--divider);background:var(--surface2);color:#fff">
+    <div id="clockList" style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto"></div>`;
+  const draw = q => { document.getElementById('clockList').innerHTML = list.filter(p => p.name.toLowerCase().includes(q.toLowerCase())).slice(0, 40)
+    .map(p => `<button class="btn" onclick="clockOther(${p.id}, 'in')">${esc(p.name)}</button>`).join('') || '<small style="color:var(--muted)">Nobody matches</small>'; };
+  draw(''); d.showModal();
+  const f = document.getElementById('clockFind'); f.oninput = () => draw(f.value); f.focus();
+}
+async function clockOther(id, dir){
+  document.getElementById('move').close();
+  try { const r = await api('/api/clock', {member_id: id, direction: dir}); if(!r.ok) alertBox(r.detail); } catch(e){ alertBox('Couldn\'t clock ' + dir + ' (' + e.message + ').'); } load();
+}
+function alertBox(text){
+  const d = document.getElementById('move');
+  document.getElementById('moveTitle').textContent = text; document.getElementById('moveBtns').innerHTML = ''; d.showModal();
 }
 
 function responded(c){
@@ -303,7 +334,8 @@ function movePerson(id, name){
   const outs = Object.keys(data.riding).concat(data.calls.flatMap(c => c.units.filter(u=>['alerted','enroute','on_scene'].includes(u.status)).map(u=>u.unit)));
   const opts = [...new Set(outs)];
   document.getElementById('moveBtns').innerHTML = opts.map(u => `<button class="btn" onclick="doMove(${id}, '${u}')">Riding ${u}</button>`).join('')
-    + `<button class="btn" onclick="doMove(${id}, null)">In station / standby</button>`;
+    + `<button class="btn" onclick="doMove(${id}, null)">In station / standby</button>`
+    + (data.clock && data.clock.others ? `<button class="btn" style="color:var(--red)" onclick="clockOther(${id}, 'out')">Clock out</button>` : '');
   d.showModal();
 }
 async function doMove(id, unit){ document.getElementById('move').close(); await api('/api/crew/move', {member_id:id, unit}); load(); }

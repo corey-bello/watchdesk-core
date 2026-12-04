@@ -138,6 +138,8 @@ def start(app):
 
     from .db import set_setting
 
+    nonlocal_pass = [0]
+
     def loop():
         while True:
             try:
@@ -158,6 +160,19 @@ def start(app):
                     get_db().commit()
             except Exception:
                 pass
+            nonlocal_pass[0] += 1
+            if nonlocal_pass[0] % 12 == 1:   # about once a minute: Node-RED's call posts, for the parity page
+                try:
+                    with app.app_context():
+                        from . import parity
+                        parity.poll_once()
+                except Exception as e:
+                    try:
+                        with app.app_context():
+                            set_setting("parity_last_error", f"{time.strftime('%H:%M:%S')} {e}"[:300])
+                            get_db().commit()
+                    except Exception:
+                        pass
             time.sleep(5)
 
     threading.Thread(target=loop, name="radio", daemon=True).start()

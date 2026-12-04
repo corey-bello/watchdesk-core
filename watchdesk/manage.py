@@ -771,6 +771,14 @@ def integrations():
             db.commit()
             flash("Token revoked.")
             return redirect(url_for("manage.integrations"))
+        if f.get("action") == "roster_source":
+            val = "own" if f.get("roster_source") == "own" else "mirror"
+            set_setting("roster_source", val)
+            audit(actor(), "roster_source", val)
+            db.commit()
+            flash("Watch Desk now keeps its own on-duty list. Node-RED's is only compared." if val == "own"
+                  else "Watch Desk copies Node-RED's on-duty list again.")
+            return redirect(url_for("manage.integrations"))
         if f.get("action") == "public_url":
             url = f.get("public_url", "").strip().rstrip("/")
             if url and not url.startswith("https://"):
@@ -845,7 +853,11 @@ def _integrations_ctx():
         qr = _qr_svg(url + "/me/notifications")
     d = get_db().execute("SELECT COUNT(*) n, COUNT(DISTINCT user_id) u FROM devices").fetchone()
     phone = {"public_url": url, "qr": qr, "devices": d["n"], "users": d["u"]}
-    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None, "phone": phone}
+    from . import clock as clock_mod
+    roster = {"mode": clock_mod.mode(),
+              "timeclock": json.loads(get_setting("timeclock_last", "") or "null"),
+              "diff": json.loads(get_setting("mirror_diff", "") or "null")}
+    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None, "phone": phone, "roster": roster}
 
 
 # ---------------------------------------------------------------- audit

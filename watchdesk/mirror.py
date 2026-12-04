@@ -103,14 +103,35 @@ def after_change(db, changes):
     return status
 
 
+def compare(db, remote):
+    """Own-roster mode: don't change anything, just record who differs from Node-RED."""
+    fob_owner = {r["key_code"]: r["member_id"] for r in db.execute("SELECT * FROM fobs")}
+    names = {r["id"]: f"{r['first']} {r['last']}" for r in db.execute("SELECT id, first, last FROM members")}
+    theirs = {fob_owner[f] for f in remote if f in fob_owner}
+    unknown = [f"{e.get('displayName', '?')} (fob {f})" for f, e in remote.items() if f not in fob_owner]
+    ours = {r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")}
+    diff = {"only_node_red": sorted(names.get(m, str(m)) for m in theirs - ours),
+            "only_watch_desk": sorted(names.get(m, str(m)) for m in ours - theirs),
+            "unknown": unknown, "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    set_setting("mirror_diff", json.dumps(diff))
+    set_setting("mirror_last_ok", diff["at"])
+    set_setting("mirror_last_error", "")
+    db.commit()
+    return diff
+
+
 def run_once(app):
     """One pull pass inside an app context."""
     with app.app_context():
         from .db import get_db
+        from .clock import mode
         db = get_db()
         url = get_setting("mirror_url", "")
         if get_setting("mirror_enabled", "0") != "1" or not url:
             return None
+        if mode() == "own":
+            remote = fetch(url, user=get_setting("mirror_user", ""), password=get_setting("mirror_password", ""))
+            return compare(db, remote)
         changes = sync(db, url)
         after_change(db, changes)
         return changes

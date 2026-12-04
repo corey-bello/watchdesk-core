@@ -91,6 +91,10 @@ def in_roster():
     if not isinstance(data, (dict, list)):
         abort(400, "Send JSON")
     db = get_db()
+    from .clock import mode
+    if mode() == "own":   # Watch Desk keeps its own list: only compare
+        set_setting("push_last", __import__("time").strftime("%Y-%m-%d %H:%M:%S"))
+        return jsonify(ok=True, compared=mirror.compare(db, mirror.parse_roster(data)))
     changes = mirror.apply_remote(db, mirror.parse_roster(data))
     set_setting("push_last", __import__("time").strftime("%Y-%m-%d %H:%M:%S"))
     status = mirror.after_change(db, changes)
@@ -108,6 +112,46 @@ def in_active911():
         abort(400, "Send the Active911 JSON")
     cid, created, text = calls.handle(body)
     return jsonify(ok=True, call_id=cid, new=created, posted=text)
+
+
+@bp.route("/in/timeclock", methods=["POST"])
+def in_timeclock():
+    """Copy of the timeclock email (Gmail 'Times'). Body: {"body": "INOUT:<station>:<fob>:IN|OUT\nDT: ..."}"""
+    if not _token_ok("input"):
+        abort(401)
+    from . import clock
+    data = request.get_json(silent=True) or {}
+    text = data.get("body") if isinstance(data, dict) else None
+    if not isinstance(text, str):
+        abort(400, "Send {\"body\": \"...\"}")
+    return jsonify(result=clock.from_timeclock(text), mode=clock.mode())
+
+
+@bp.route("/clock", methods=["POST"])
+def clock_in_out():
+    """Clock in/out from the station screen or phone. Members: themselves. Officers: anyone."""
+    from flask import g
+    from . import clock
+    from .auth import check_csrf
+    if g.get("user") is None:
+        abort(401)
+    check_csrf()
+    data = request.get_json(silent=True) or {}
+    direction = data.get("direction")
+    if direction not in ("in", "out"):
+        abort(400)
+    own = g.user["member_id"]
+    mid = int(data.get("member_id") or own or 0)
+    if not mid:
+        abort(400, "Your login isn't linked to a member.")
+    if mid != own and not role_at_least("officer"):
+        abort(403, "Only officers can clock someone else.")
+    if mid == own and not role_at_least("member"):
+        abort(403)
+    if clock.mode() != "own":
+        return jsonify(ok=False, detail="Watch Desk follows Node-RED's roster right now. Clock in or out there.")
+    changed, text = clock.clock(mid, direction, "self" if mid == own else "officer", g.user["username"])
+    return jsonify(ok=changed, detail=text)
 
 
 @bp.route("/in/radio_heartbeat", methods=["POST"])
