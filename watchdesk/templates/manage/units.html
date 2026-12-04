@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Units{% endblock %}
+{% block body %}
+<div class="spread">
+  <div><h1>Units</h1>
+    <p class="lede" style="margin:0">Required seats are each unit's standard crew. Primary units decide the station status color.</p></div>
+  {% if role_at_least('admin') %}<a class="btn primary" href="{{ url_for('manage.unit_edit') }}">Add unit</a>{% endif %}
+</div>
+{% if not rows %}
+  <div class="note">
+    No units yet. Add them one at a time, or start from an example and edit it.
+    {% if role_at_least('admin') %}
+    <form method="post" action="{{ url_for('manage.load_preset') }}" class="row" style="margin-top:12px">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <select name="preset" style="max-width:320px">{% for p in presets %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select>
+      <button type="submit">Load example units and ranks</button>
+    </form>
+    {% endif %}
+  </div>
+{% else %}
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Unit</th><th>Standard crew</th><th>Drivers</th><th>Status</th><th>Duty</th><th></th></tr></thead>
+  <tbody>
+  {% for u in rows %}
+  {% set req = seats.get(u.code, [])|selectattr('required')|list %}
+  {% set opt = seats.get(u.code, [])|rejectattr('required')|list %}
+  <tr class="{{ 'dim' if not u.active }}">
+    <td><b class="mono">{{ u.code }}</b> <span class="muted">{{ u.label }}</span>
+      {% if u.primary_for_status %} <span class="tag outline">PRIMARY</span>{% endif %}
+      {% if not u.active %} <span class="tag outline">HIDDEN</span>{% endif %}</td>
+    <td>{{ req|length }} <span class="muted small">· {{ req|map(attribute='name')|join(', ') }}{% if opt %} (+{{ opt|length }} optional){% endif %}</span></td>
+    <td>{{ drivers.get(u.code, 0) }}</td>
+    <td>{% if u.duty_status == 'on_duty' %}<span class="s-staffed">On duty</span>{% elif u.duty_status == 'off_duty' %}<span class="muted">Off duty</span>{% else %}<span style="color:var(--red)">Out of service</span>{% endif %}</td>
+    <td>
+      {% if u.has_duty_toggle or u.duty_status != 'on_duty' %}
+      <form method="post" action="{{ url_for('manage.unit_duty', code=u.code) }}" class="row" style="gap:6px">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        {% for st, lbl in [('on_duty','On'), ('off_duty','Off'), ('oos','OOS')] %}
+          {% if st != u.duty_status %}<button type="submit" name="status" value="{{ st }}">{{ lbl }}</button>{% endif %}
+        {% endfor %}
+      </form>
+      {% endif %}
+    </td>
+    <td>{% if role_at_least('admin') %}<a href="{{ url_for('manage.unit_edit', code=u.code) }}">Edit</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

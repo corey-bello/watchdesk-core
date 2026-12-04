@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}First-run setup{% endblock %}
+{% block body %}
+<div class="narrow">
+  <h1>Set up Watch Desk</h1>
+  <p class="lede">This runs once. You'll create the station and the first admin login. Everything else is set up in Manage afterwards.</p>
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  <form method="post" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="field"><label>Station name</label>
+      <input name="station_name" value="{{ request.form.station_name }}" placeholder="Hereford VFC" required></div>
+    <div class="field"><label>Short name (optional)</label>
+      <input name="short_name" value="{{ request.form.short_name }}" placeholder="Station 44"></div>
+    <div class="field"><label>Time zone</label>
+      <input name="timezone" value="{{ request.form.timezone or 'America/New_York' }}"></div>
+    <h2>Admin login</h2>
+    <div class="field"><label>Username</label>
+      <input name="username" value="{{ request.form.username }}" autocomplete="username" required></div>
+    <div class="field"><label>Password (10+ characters)</label>
+      <input type="password" name="password" autocomplete="new-password" required></div>
+    <div class="field"><label>Password again</label>
+      <input type="password" name="password2" autocomplete="new-password" required></div>
+    <button class="primary" type="submit">Create station and admin</button>
+  </form>
+</div>
+{% endblock %}

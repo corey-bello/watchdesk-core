@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch Desk nightly database backup
+
+[Service]
+Type=oneshot
+User=watchdesk
+ExecStart=/bin/sh -c 'mkdir -p /var/lib/watchdesk/backups && sqlite3 /var/lib/watchdesk/watchdesk.db ".backup /var/lib/watchdesk/backups/watchdesk-$(date +%%F).db" && find /var/lib/watchdesk/backups -name "watchdesk-*.db" -mtime +30 -delete'

@@ -1,0 +1,111 @@
+"""End-to-end: first-run setup, login, units preset, member + quals, import, staffing, API."""
+import re
+
+import pytest
+
+from watchdesk import create_app
+
+CSV = """Last,First,LOSAP,Key,FF,Driver,EMT,Officer
+Campion,Ryan,1001,K1,1,1,0,0
+Campion,Ryan,1001,K2,1,1,0,0
+Lang,Greg,1002,K3,1,0,1,0
+Hammond,Jake,1003,K4,1,0,1,0
+Tiffe,Alex,1004,K5,1,0,0,1
+Spare,.,1005,K6,0,0,0,0
+"""
+
+
+@pytest.fixture()
+def client(tmp_path):
+    app = create_app({"DATA_DIR": str(tmp_path), "TESTING": True})
+    return app.test_client()
+
+
+def csrf(client, path):
+    html = client.get(path).get_data(as_text=True)
+    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+
+def setup_admin(client):
+    tok = csrf(client, "/setup")
+    r = client.post("/setup", data={
+        "csrf": tok, "station_name": "Hereford VFC", "short_name": "Station 44",
+        "timezone": "America/New_York", "username": "corey",
+        "password": "correct horse 1", "password2": "correct horse 1"})
+    assert r.status_code == 302
+    return csrf(client, "/manage/units")  # session is new after setup
+
+
+def test_redirects_to_setup_first(client):
+    r = client.get("/manage/members")
+    assert r.status_code == 302 and "/setup" in r.headers["Location"]
+
+
+def test_post_without_csrf_rejected(client):
+    r = client.post("/setup", data={"station_name": "x"})
+    assert r.status_code == 400
+
+
+def test_full_flow(client):
+    tok = setup_admin(client)
+    # Preset units + ranks.
+    r = client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
+    assert r.status_code == 302
+    page = client.get("/manage/units").get_data(as_text=True)
+    assert "E441" in page and "TT446" in page and "PRIMARY" in page
+
+    # Import roster (file upload), drivers get everything except TT446.
+    from io import BytesIO
+    units = ["E441", "S442", "B443", "TSU444", "SU448", "U449", "ATV44"]
+    r = client.post("/manage/import", data={
+        "csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "roster.csv"), "driver_units": units},
+        content_type="multipart/form-data")
+    assert r.status_code == 302, r.get_data(as_text=True)[:500]
+    page = client.get("/manage/members").get_data(as_text=True)
+    assert "R. Campion" in page and "K1, K2" in page and "Spare" not in page
+
+    # Toggle a qual via the instant-save endpoint.
+    mid = re.search(r'data-m="(\d+)" data-u="TT446"', page).group(1)
+    r = client.post(f"/manage/members/{mid}/qual", json={"unit": "TT446", "on": True},
+                    headers={"X-CSRF": tok})
+    assert r.get_json() == {"ok": True}
+
+    # What-if staffing: everyone imported = 1 driver + 3 FF -> GREEN E441 or S442.
+    ids = re.findall(r'name="m" value="(\d+)"', client.get("/staffing").get_data(as_text=True))
+    page = client.get("/staffing?" + "&".join(f"m={i}" for i in ids)).get_data(as_text=True)
+    assert "Staffed: E441 or S442" in page
+
+    # API needs a login; works with the session.
+    assert client.get("/api/staffing").status_code == 200
+    assert client.get("/api/health").get_json()["ok"] is True
+
+    # Re-import updates, doesn't duplicate.
+    r = client.post("/manage/import", data={
+        "csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "roster.csv")}, content_type="multipart/form-data")
+    page = client.get("/manage/members").get_data(as_text=True)
+    assert page.count("R. Campion") == 1
+
+    # Add a user, temp password shown once, must change at first login.
+    r = client.post("/manage/users", data={"csrf": tok, "action": "add", "username": "lt", "role": "officer"})
+    temp = re.search(r'class="temp">([^<]+)<', r.get_data(as_text=True)).group(1)
+    client.post("/logout", data={"csrf": tok})
+    tok2 = csrf(client, "/login")
+    r = client.post("/login", data={"csrf": tok2, "username": "lt", "password": temp})
+    assert r.status_code == 302
+    assert "/account/password" in client.get("/manage/members").headers["Location"]
+
+    # Audit log recorded things.
+    client.post("/logout", data={"csrf": csrf(client, "/account/password")})
+    tok3 = csrf(client, "/login")
+    client.post("/login", data={"csrf": tok3, "username": "corey", "password": "correct horse 1"})
+    tok3 = csrf(client, "/manage/units")
+    page = client.get("/manage/audit").get_data(as_text=True)
+    assert "roster import" in page and "driver qual added" in page
+
+
+def test_api_requires_login(client):
+    setup_admin(client)
+    client.post("/logout", data={"csrf": csrf(client, "/manage/units")})
+    assert client.get("/api/staffing").status_code == 401

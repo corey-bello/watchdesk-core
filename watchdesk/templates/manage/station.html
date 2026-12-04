@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Station{% endblock %}
+{% block body %}
+<h1>Station</h1>
+<p class="lede">Your company's name, location and colors. Colors are used in the header only.</p>
+<form method="post" class="card" style="max-width:720px">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="grid2">
+    <div class="field"><label>Station name</label><input name="name" value="{{ station.name }}"></div>
+    <div class="field"><label>Short name</label><input name="short_name" value="{{ station.short_name }}"></div>
+    <div class="field"><label>Time zone</label><input name="timezone" value="{{ station.timezone }}"></div>
+    <div></div>
+    <div class="field"><label>Latitude (for the call map)</label><input name="lat" value="{{ station.lat if station.lat is not none else '' }}" class="mono"></div>
+    <div class="field"><label>Longitude</label><input name="lon" value="{{ station.lon if station.lon is not none else '' }}" class="mono"></div>
+    <div class="field"><label>Station color 1 (header)</label><input type="color" name="color_primary" value="{{ station.color_primary }}" style="height:44px;width:100%"></div>
+    <div class="field"><label>Station color 2 (accent)</label><input type="color" name="color_accent" value="{{ station.color_accent }}" style="height:44px;width:100%"></div>
+  </div>
+  <button class="primary" type="submit">Save</button>
+</form>
+{% endblock %}

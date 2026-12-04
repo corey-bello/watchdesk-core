@@ -1,0 +1,439 @@
+"""Management pages: staffing check, members & driver quals, units & seats,
+ranks, station, users, roster import, audit log."""
+import json
+import os
+import secrets
+
+from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_template,
+                   request, url_for)
+from werkzeug.security import generate_password_hash
+
+from . import importer, repo
+from .auth import ROLES, actor, login_required, password_problem
+from .db import audit, event, get_db, get_setting, set_setting
+from .staffing import STATE_LABELS, station_status
+
+bp = Blueprint("manage", __name__)
+
+PRESET_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "presets")
+
+
+def _flag(name):
+    return 1 if request.form.get(name) in ("1", "on", "yes", "true") else 0
+
+
+# ---------------------------------------------------------------- staffing
+
+@bp.route("/staffing")
+@login_required("viewer")
+def staffing():
+    """Live staffing from who's on duty, plus a 'what if' check with any members."""
+    db = get_db()
+    units = repo.units()
+    live = station_status(units, repo.people())
+    members = db.execute(
+        "SELECT * FROM members WHERE active = 1 ORDER BY last, first"
+    ).fetchall()
+    ranks = repo.ranks_by_id()
+    quals = repo.quals_by_member()
+    picked = request.args.getlist("m")
+    whatif = station_status(units, repo.people(picked)) if picked else None
+    on_duty_ids = {r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")}
+    return render_template(
+        "manage/staffing.html",
+        live=live, whatif=whatif, picked=set(picked), units=units,
+        members=members, ranks=ranks, quals=quals, on_duty_ids=on_duty_ids,
+        display_name=repo.display_name,
+    )
+
+
+# ---------------------------------------------------------------- members
+
+@bp.route("/manage/members")
+@login_required("officer")
+def members():
+    db = get_db()
+    show = request.args.get("show", "active")
+    q = "SELECT * FROM members" + (" WHERE active = 1" if show == "active" else "") + " ORDER BY last, first"
+    rows = db.execute(q).fetchall()
+    fobs = {}
+    for f in db.execute("SELECT * FROM fobs"):
+        fobs.setdefault(f["member_id"], []).append(f["key_code"])
+    return render_template(
+        "manage/members.html",
+        rows=rows, units=repo.units(), quals=repo.quals_by_member(),
+        ranks=repo.ranks_by_id(), fobs=fobs, show=show, display_name=repo.display_name,
+    )
+
+
+@bp.route("/manage/members/<int:mid>/qual", methods=["POST"])
+@login_required("officer")
+def toggle_qual(mid):
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    code, on = data.get("unit"), bool(data.get("on"))
+    member = db.execute("SELECT * FROM members WHERE id = ?", (mid,)).fetchone()
+    if not member or not db.execute("SELECT 1 FROM units WHERE code = ?", (code,)).fetchone():
+        abort(404)
+    if on:
+        db.execute("INSERT OR IGNORE INTO driver_quals (member_id, unit_code) VALUES (?, ?)", (mid, code))
+    else:
+        db.execute("DELETE FROM driver_quals WHERE member_id = ? AND unit_code = ?", (mid, code))
+    audit(actor(), "driver_qual_" + ("added" if on else "removed"),
+          f"{member['first']} {member['last']} · {code}")
+    event("member_changed", {"member_id": mid})
+    db.commit()
+    return jsonify(ok=True)
+
+
+@bp.route("/manage/members/new", methods=["GET", "POST"])
+@bp.route("/manage/members/<int:mid>", methods=["GET", "POST"])
+@login_required("officer")
+def member_edit(mid=None):
+    db = get_db()
+    member = None
+    if mid is not None:
+        member = db.execute("SELECT * FROM members WHERE id = ?", (mid,)).fetchone()
+        if not member:
+            abort(404)
+    units = repo.units(include_inactive=True)
+    error = None
+    if request.method == "POST":
+        f = request.form
+        first, last = f.get("first", "").strip(), f.get("last", "").strip()
+        losap = f.get("losap", "").strip() or None
+        rank_id = f.get("rank_id") or None
+        fob_list = [x.strip() for x in f.get("fobs", "").replace("\n", ",").split(",") if x.strip()]
+        if not first or not last:
+            error = "First and last name are required."
+        elif losap and db.execute(
+            "SELECT 1 FROM members WHERE losap = ? AND id IS NOT ?", (losap, mid)
+        ).fetchone():
+            error = f"LOSAP {losap} already belongs to someone else."
+        else:
+            for fob in fob_list:
+                owner = db.execute(
+                    "SELECT m.first, m.last FROM fobs f JOIN members m ON m.id = f.member_id "
+                    "WHERE f.key_code = ? AND f.member_id IS NOT ?", (fob, mid)).fetchone()
+                if owner:
+                    error = f"Fob {fob} belongs to {owner['first']} {owner['last']}."
+                    break
+        if not error:
+            vals = (first, last, losap, rank_id, _flag("is_ff"), _flag("is_emt"),
+                    f.get("groupme_user_id", "").strip() or None,
+                    _flag("active") if mid else 1, f.get("notes", "").strip())
+            if mid:
+                db.execute(
+                    "UPDATE members SET first=?, last=?, losap=?, rank_id=?, is_ff=?, is_emt=?, "
+                    "groupme_user_id=?, active=?, notes=? WHERE id=?", vals + (mid,))
+                action = "member_updated"
+            else:
+                mid = db.execute(
+                    "INSERT INTO members (first, last, losap, rank_id, is_ff, is_emt, "
+                    "groupme_user_id, active, notes) VALUES (?,?,?,?,?,?,?,?,?)", vals).lastrowid
+                action = "member_added"
+            db.execute("DELETE FROM fobs WHERE member_id = ?", (mid,))
+            for fob in fob_list:
+                db.execute("INSERT INTO fobs (key_code, member_id) VALUES (?, ?)", (fob, mid))
+            db.execute("DELETE FROM driver_quals WHERE member_id = ?", (mid,))
+            for u in units:
+                if request.form.get("qual_" + u.code):
+                    db.execute("INSERT INTO driver_quals (member_id, unit_code) VALUES (?, ?)", (mid, u.code))
+            if not _flag("active") and action == "member_updated":
+                db.execute("DELETE FROM on_duty WHERE member_id = ?", (mid,))
+            audit(actor(), action, f"{first} {last}")
+            event("member_changed", {"member_id": mid})
+            db.commit()
+            flash(f"Saved {first} {last}.")
+            return redirect(url_for("manage.members"))
+    fobs = [r["key_code"] for r in db.execute("SELECT key_code FROM fobs WHERE member_id = ?", (mid,))] if mid else []
+    quals = repo.quals_by_member().get(mid, set()) if mid else set()
+    ranks = db.execute("SELECT * FROM ranks ORDER BY sort, id").fetchall()
+    return render_template("manage/member_edit.html", member=member, units=units,
+                           fobs=fobs, quals=quals, ranks=ranks, error=error, form=request.form)
+
+
+# ---------------------------------------------------------------- units
+
+@bp.route("/manage/units")
+@login_required("officer")
+def units():
+    db = get_db()
+    rows = db.execute("SELECT * FROM units ORDER BY sort, code").fetchall()
+    seats = {}
+    for s in db.execute("SELECT * FROM unit_seats ORDER BY seat_no"):
+        seats.setdefault(s["unit_code"], []).append(s)
+    drivers = {}
+    for r in db.execute(
+        "SELECT q.unit_code, COUNT(*) n FROM driver_quals q JOIN members m ON m.id = q.member_id "
+        "WHERE m.active = 1 GROUP BY q.unit_code"):
+        drivers[r["unit_code"]] = r["n"]
+    presets = sorted(p[:-5] for p in os.listdir(PRESET_DIR) if p.endswith(".json"))
+    return render_template("manage/units.html", rows=rows, seats=seats, drivers=drivers, presets=presets)
+
+
+@bp.route("/manage/units/<code>/duty", methods=["POST"])
+@login_required("officer")
+def unit_duty(code):
+    db = get_db()
+    status = request.form.get("status")
+    if status not in ("on_duty", "off_duty", "oos"):
+        abort(400)
+    unit = db.execute("SELECT * FROM units WHERE code = ?", (code,)).fetchone()
+    if not unit:
+        abort(404)
+    db.execute(
+        "UPDATE units SET duty_status = ?, duty_changed_at = datetime('now'), duty_changed_by = ? "
+        "WHERE code = ?", (status, actor(), code))
+    audit(actor(), "unit_duty", f"{code}: {unit['duty_status']} → {status}")
+    event("unit_duty", {"unit": code, "status": status})
+    db.commit()
+    return redirect(request.referrer or url_for("manage.units"))
+
+
+@bp.route("/manage/units/new", methods=["GET", "POST"])
+@bp.route("/manage/units/<code>/edit", methods=["GET", "POST"])
+@login_required("admin")
+def unit_edit(code=None):
+    db = get_db()
+    unit = None
+    if code:
+        unit = db.execute("SELECT * FROM units WHERE code = ?", (code,)).fetchone()
+        if not unit:
+            abort(404)
+    error = None
+    if request.method == "POST":
+        f = request.form
+        new_code = (f.get("code", "") if not unit else unit["code"]).strip().upper()
+        names = f.getlist("seat_name")
+        kinds = f.getlist("seat_kind")
+        reqs = f.getlist("seat_required")
+        roles = f.getlist("seat_roles")
+        seats = [
+            (n.strip(), k, int(r == "1"), ro)
+            for n, k, r, ro in zip(names, kinds, reqs, roles) if n.strip()
+        ]
+        if not new_code:
+            error = "Unit code is required (e.g. E441)."
+        elif not unit and db.execute("SELECT 1 FROM units WHERE code = ?", (new_code,)).fetchone():
+            error = f"{new_code} already exists."
+        elif not any(k == "driver" and r for _, k, r, _ in seats):
+            error = "Add a required Driver seat."
+        if not error:
+            vals = (f.get("label", "").strip(), _flag("primary_for_status"),
+                    _flag("has_duty_toggle"), int(f.get("sort") or 0), _flag("active") if unit else 1)
+            if unit:
+                db.execute("UPDATE units SET label=?, primary_for_status=?, has_duty_toggle=?, sort=?, "
+                           "active=? WHERE code=?", vals + (new_code,))
+            else:
+                db.execute("INSERT INTO units (label, primary_for_status, has_duty_toggle, sort, active, code) "
+                           "VALUES (?,?,?,?,?,?)", vals + (new_code,))
+            db.execute("DELETE FROM unit_seats WHERE unit_code = ?", (new_code,))
+            for i, (n, k, r, ro) in enumerate(seats, start=1):
+                db.execute("INSERT INTO unit_seats (unit_code, seat_no, name, kind, required, crew_roles) "
+                           "VALUES (?,?,?,?,?,?)", (new_code, i, n, k, r, ro))
+            audit(actor(), "unit_saved", f"{new_code}: " + ", ".join(
+                f"{n}{'' if r else ' (optional)'}" for n, _, r, _ in seats))
+            event("unit_changed", {"unit": new_code})
+            db.commit()
+            flash(f"Saved {new_code}.")
+            return redirect(url_for("manage.units"))
+    seats = db.execute("SELECT * FROM unit_seats WHERE unit_code = ? ORDER BY seat_no",
+                       (code,)).fetchall() if code else []
+    return render_template("manage/unit_edit.html", unit=unit, seats=seats, error=error)
+
+
+@bp.route("/manage/units/preset", methods=["POST"])
+@login_required("admin")
+def load_preset():
+    db = get_db()
+    name = request.form.get("preset", "")
+    if name not in {p[:-5] for p in os.listdir(PRESET_DIR) if p.endswith(".json")}:
+        abort(400)
+    if db.execute("SELECT 1 FROM units LIMIT 1").fetchone():
+        flash("Units already exist; the example is only for an empty system.")
+        return redirect(url_for("manage.units"))
+    with open(os.path.join(PRESET_DIR, name + ".json"), encoding="utf-8") as fh:
+        p = json.load(fh)
+    if not db.execute("SELECT 1 FROM ranks LIMIT 1").fetchone():
+        for i, r in enumerate(p.get("ranks", []), start=1):
+            db.execute("INSERT INTO ranks (name, abbrev, sort, is_officer) VALUES (?,?,?,?)",
+                       (r["name"], r["abbrev"], i, r.get("is_officer", 0)))
+    for i, u in enumerate(p["units"], start=1):
+        db.execute("INSERT INTO units (code, label, primary_for_status, has_duty_toggle, sort) "
+                   "VALUES (?,?,?,?,?)", (u["code"], u["label"], u.get("primary", 0),
+                                          u.get("duty_toggle", 0), i * 10))
+        for j, s in enumerate(p["seat_sets"][u["seats"]], start=1):
+            db.execute("INSERT INTO unit_seats (unit_code, seat_no, name, kind, required, crew_roles) "
+                       "VALUES (?,?,?,?,?,?)", (u["code"], j, s["name"], s["kind"], s["required"],
+                                                s["crew_roles"]))
+    audit(actor(), "preset_loaded", p["name"])
+    db.commit()
+    flash(f"Loaded {p['name']}: {len(p['units'])} units. Check each one's seats.")
+    return redirect(url_for("manage.units"))
+
+
+# ---------------------------------------------------------------- ranks
+
+@bp.route("/manage/ranks", methods=["GET", "POST"])
+@login_required("admin")
+def ranks():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        ids, names, abbrevs, sorts = (f.getlist(k) for k in ("id", "name", "abbrev", "sort"))
+        officer_ids = set(f.getlist("is_officer"))
+        delete_ids = set(f.getlist("delete"))
+        for rid, n, a, s in zip(ids, names, abbrevs, sorts):
+            n = n.strip()
+            if rid == "new":
+                if n:
+                    db.execute("INSERT INTO ranks (name, abbrev, sort, is_officer) VALUES (?,?,?,?)",
+                               (n, a.strip(), int(s or 0), int("new" in officer_ids)))
+            elif rid in delete_ids:
+                db.execute("DELETE FROM ranks WHERE id = ?", (rid,))
+            elif n:
+                db.execute("UPDATE ranks SET name=?, abbrev=?, sort=?, is_officer=? WHERE id=?",
+                           (n, a.strip(), int(s or 0), int(rid in officer_ids), rid))
+        audit(actor(), "ranks_saved")
+        db.commit()
+        flash("Ranks saved.")
+        return redirect(url_for("manage.ranks"))
+    rows = db.execute("SELECT r.*, (SELECT COUNT(*) FROM members m WHERE m.rank_id = r.id) n "
+                      "FROM ranks r ORDER BY sort, id").fetchall()
+    return render_template("manage/ranks.html", rows=rows)
+
+
+# ---------------------------------------------------------------- station
+
+@bp.route("/manage/station", methods=["GET", "POST"])
+@login_required("admin")
+def station_settings():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+
+        def num(k):
+            try:
+                return float(f.get(k))
+            except (TypeError, ValueError):
+                return None
+
+        db.execute("UPDATE station SET name=?, short_name=?, timezone=?, lat=?, lon=?, "
+                   "color_primary=?, color_accent=? WHERE id = 1",
+                   (f.get("name", "").strip() or "Station", f.get("short_name", "").strip(),
+                    f.get("timezone", "America/New_York").strip(), num("lat"), num("lon"),
+                    f.get("color_primary", "#0b2545"), f.get("color_accent", "#d4a017")))
+        audit(actor(), "station_saved")
+        db.commit()
+        flash("Station settings saved.")
+        return redirect(url_for("manage.station_settings"))
+    return render_template("manage/station.html")
+
+
+# ---------------------------------------------------------------- users
+
+@bp.route("/manage/users", methods=["GET", "POST"])
+@login_required("admin")
+def users():
+    db = get_db()
+    temp = None
+    if request.method == "POST":
+        f = request.form
+        action = f.get("action")
+        if action == "add":
+            username = f.get("username", "").strip()
+            role = f.get("role")
+            if not username or role not in ROLES:
+                flash("Enter a username and pick a role.")
+            elif db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                flash(f"{username} already exists.")
+            else:
+                temp = secrets.token_urlsafe(9)
+                db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) "
+                           "VALUES (?,?,?,?,1)", (username, generate_password_hash(temp), role,
+                                                  f.get("member_id") or None))
+                audit(actor(), "user_added", f"{username} ({role})")
+                db.commit()
+                temp = (username, temp)
+        else:
+            uid = int(f.get("uid", 0))
+            target = db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+            if not target:
+                abort(404)
+            if target["id"] == g.user["id"] and action in ("role", "disable"):
+                flash("You can't change your own role or disable yourself.")
+            elif action == "role" and f.get("role") in ROLES:
+                db.execute("UPDATE users SET role = ? WHERE id = ?", (f["role"], uid))
+                audit(actor(), "user_role", f"{target['username']} → {f['role']}")
+            elif action == "member":
+                db.execute("UPDATE users SET member_id = ? WHERE id = ?", (f.get("member_id") or None, uid))
+                audit(actor(), "user_member_link", target["username"])
+            elif action in ("disable", "enable"):
+                db.execute("UPDATE users SET active = ? WHERE id = ?", (int(action == "enable"), uid))
+                audit(actor(), "user_" + action + "d", target["username"])
+            elif action == "reset":
+                pw = secrets.token_urlsafe(9)
+                db.execute("UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE id = ?",
+                           (generate_password_hash(pw), uid))
+                audit(actor(), "user_password_reset", target["username"])
+                temp = (target["username"], pw)
+            db.commit()
+            if not temp:
+                return redirect(url_for("manage.users"))
+    rows = db.execute("SELECT u.*, m.first, m.last FROM users u LEFT JOIN members m ON m.id = u.member_id "
+                      "ORDER BY u.username").fetchall()
+    members = db.execute("SELECT id, first, last FROM members WHERE active = 1 ORDER BY last, first").fetchall()
+    return render_template("manage/users.html", rows=rows, members=members, roles=ROLES, temp=temp)
+
+
+# ---------------------------------------------------------------- import
+
+@bp.route("/manage/import", methods=["GET", "POST"])
+@login_required("admin")
+def roster_import():
+    db = get_db()
+    url = get_setting("roster_csv_url", "")
+    preview = problems = None
+    units = repo.units(include_inactive=True)
+    if request.method == "POST":
+        f = request.form
+        url = f.get("url", "").strip()
+        upload = request.files.get("file")
+        try:
+            if upload and upload.filename:
+                text = upload.read().decode("utf-8-sig")
+            elif url:
+                text = importer.fetch(url)
+                set_setting("roster_csv_url", url)
+            else:
+                raise ValueError("Paste a CSV link or choose a file.")
+            preview, problems = importer.parse(text)
+        except Exception as e:  # network errors, bad files: show them, don't crash
+            flash(f"Couldn't read the roster: {e}")
+            preview = None
+        if preview is not None and f.get("step") == "apply":
+            added, updated, moved = importer.apply(db, preview, f.getlist("driver_units"), actor())
+            event("roster_imported", {"added": added, "updated": updated})
+            db.commit()
+            flash(f"Import done: {added} added, {updated} updated"
+                  + (f", {moved} fobs moved to a different member" if moved else "") + ".")
+            return redirect(url_for("manage.members"))
+        db.commit()
+    existing = {r["losap"] for r in db.execute("SELECT losap FROM members WHERE losap IS NOT NULL")}
+    return render_template("manage/import.html", url=url, preview=preview, problems=problems,
+                           units=units, existing=existing)
+
+
+# ---------------------------------------------------------------- audit
+
+@bp.route("/manage/audit")
+@login_required("admin")
+def audit_log():
+    rows = get_db().execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 300").fetchall()
+    return render_template("manage/audit.html", rows=rows)
+
+
+@bp.app_template_filter("state_label")
+def state_label(state):
+    return STATE_LABELS.get(state, state)

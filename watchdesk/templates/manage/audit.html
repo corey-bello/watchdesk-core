@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block body %}
+<h1>Audit log</h1>
+<p class="lede">Every login and change, newest first (last 300). Times are UTC.</p>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for r in rows %}<tr><td class="mono small">{{ r.ts }}</td><td>{{ r.actor }}</td><td>{{ r.action|replace('_', ' ') }}</td><td class="small">{{ r.detail }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

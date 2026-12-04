@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · {{ station.short_name or station.name if station else 'Watch Desk' }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ version }}">
+<style>:root{ {% if station %}--station: {{ station.color_primary }}; --accent: {{ station.color_accent }};{% endif %} }</style>
+<meta name="csrf" content="{{ csrf_token() }}">
+</head>
+<body>
+{% set ep = request.endpoint or '' %}
+<header class="top">
+  <a class="brand" href="{{ url_for('index') }}">{{ station.name if station else 'Watch Desk' }}</a>
+  {% if user %}
+  <nav>
+    <a href="{{ url_for('manage.staffing') }}" class="{{ 'on' if ep == 'manage.staffing' }}">Staffing</a>
+    {% if role_at_least('officer') %}
+    <a href="{{ url_for('manage.members') }}" class="{{ 'on' if ep.startswith('manage.member') }}">Members</a>
+    <a href="{{ url_for('manage.units') }}" class="{{ 'on' if ep.startswith('manage.unit') }}">Units</a>
+    {% endif %}
+    {% if role_at_least('admin') %}
+    <a href="{{ url_for('manage.ranks') }}" class="{{ 'on' if ep == 'manage.ranks' }}">Ranks</a>
+    <a href="{{ url_for('manage.roster_import') }}" class="{{ 'on' if ep == 'manage.roster_import' }}">Import</a>
+    <a href="{{ url_for('manage.users') }}" class="{{ 'on' if ep == 'manage.users' }}">Users</a>
+    <a href="{{ url_for('manage.station_settings') }}" class="{{ 'on' if ep == 'manage.station_settings' }}">Station</a>
+    <a href="{{ url_for('manage.audit_log') }}" class="{{ 'on' if ep == 'manage.audit_log' }}">Audit</a>
+    {% endif %}
+  </nav>
+  <div class="who">
+    <span>{{ user.username }} · {{ user.role }}</span>
+    <a href="{{ url_for('auth.change_password') }}">Password</a>
+    <form method="post" action="{{ url_for('auth.logout') }}" style="margin:0">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <button class="link" type="submit">Log out</button>
+    </form>
+  </div>
+  {% endif %}
+</header>
+<main>
+  {% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
+  {% block body %}{% endblock %}
+</main>
+<script>
+// Small helper for instant-save checkboxes and buttons.
+window.wdPost = function (url, data) {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',
+               'X-CSRF': document.querySelector('meta[name=csrf]').content },
+    body: JSON.stringify(data)
+  }).then(function (r) { if (!r.ok) throw new Error('Save failed (' + r.status + ')'); return r.json(); });
+};
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

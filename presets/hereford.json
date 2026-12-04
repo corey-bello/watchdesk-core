@@ -1,0 +1,32 @@
+{
+  "name": "Hereford VFC (Station 44) example",
+  "ranks": [
+    {"name": "Chief", "abbrev": "Chief", "is_officer": 1},
+    {"name": "Assistant Chief", "abbrev": "Asst. Chief", "is_officer": 1},
+    {"name": "Captain", "abbrev": "Capt.", "is_officer": 1},
+    {"name": "Lieutenant", "abbrev": "Lt.", "is_officer": 1}
+  ],
+  "units": [
+    {"code": "E441", "label": "Engine", "primary": 1, "duty_toggle": 1, "seats": "big"},
+    {"code": "S442", "label": "Squad", "primary": 1, "duty_toggle": 1, "seats": "big"},
+    {"code": "B443", "label": "Brush", "seats": "small"},
+    {"code": "TSU444", "label": "Special unit", "seats": "small"},
+    {"code": "TT446", "label": "Tanker", "seats": "small"},
+    {"code": "SU448", "label": "Medic / utility", "seats": "small"},
+    {"code": "U449", "label": "Utility", "seats": "small"},
+    {"code": "ATV44", "label": "ATV", "seats": "small"}
+  ],
+  "seat_sets": {
+    "big": [
+      {"name": "Driver", "kind": "driver", "required": 1, "crew_roles": "any"},
+      {"name": "Officer's seat", "kind": "crew", "required": 1, "crew_roles": "ff"},
+      {"name": "FF", "kind": "crew", "required": 1, "crew_roles": "ff"},
+      {"name": "FF", "kind": "crew", "required": 1, "crew_roles": "ff"}
+    ],
+    "small": [
+      {"name": "Driver", "kind": "driver", "required": 1, "crew_roles": "any"},
+      {"name": "Crew", "kind": "crew", "required": 1, "crew_roles": "any"},
+      {"name": "Crew", "kind": "crew", "required": 0, "crew_roles": "any"}
+    ]
+  }
+}

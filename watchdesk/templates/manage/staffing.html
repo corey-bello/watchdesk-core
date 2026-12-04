@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% macro status(s) %}
+<div class="band {{ s.band.color }}">
+  <span>{{ s.band.text }}</span>
+  <small>{{ s.in_station }} in station · {{ s.drivers }} driver{{ '' if s.drivers == 1 else 's' }}</small>
+</div>
+<div class="strip">
+  {% for u in s.strip %}
+  <div><b>{{ u.unit }}</b><span class="s-{{ u.state }}">{{ u.label }}</span>{% if u.primary %} <span class="tag outline">PRIMARY</span>{% endif %}</div>
+  {% endfor %}
+</div>
+{% endmacro %}
+{% block title %}Staffing{% endblock %}
+{% block body %}
+<h1>Staffing</h1>
+<p class="lede">Live, from who's clocked in to this system. Clock-ins start arriving here once the timeclock copy is hooked up.</p>
+{% if not units %}
+  <div class="note">No units yet. {% if role_at_least('admin') %}<a href="{{ url_for('manage.units') }}">Add units</a> first.{% endif %}</div>
+{% else %}
+  {{ status(live) }}
+
+  <h2>What-if check</h2>
+  <p class="lede">Tick who's in station and press Check. Use this to test driver quals and seat rules before anything goes live.</p>
+  <form method="get">
+    <div class="people">
+      {% for m in members %}
+      <label><input type="checkbox" name="m" value="{{ m.id }}" {{ 'checked' if (m.id|string) in picked or (not picked and m.id in on_duty_ids) }}>
+        <span>{{ display_name(m, ranks) }}</span>
+        <span class="muted">{{ 'FF' if m.is_ff }}{{ ' · EMT' if m.is_emt }}{% if quals.get(m.id) %} · DRV {{ quals[m.id]|length }}{% endif %}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" type="submit">Check</button>
+      <a class="btn" href="{{ url_for('manage.staffing') }}">Clear</a>
+    </div>
+  </form>
+  {% if whatif %}<div style="margin-top:16px">{{ status(whatif) }}</div>{% endif %}
+{% endif %}
+{% endblock %}

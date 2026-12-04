@@ -1,0 +1,17 @@
+[Unit]
+Description=Watch Desk core
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=watchdesk
+Group=watchdesk
+EnvironmentFile=/etc/watchdesk/watchdesk.env
+WorkingDirectory=/opt/watchdesk
+ExecStart=/opt/watchdesk/venv/bin/waitress-serve --host=0.0.0.0 --port=${WATCHDESK_PORT} --threads=8 --call watchdesk:create_app
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
