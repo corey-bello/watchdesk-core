@@ -57,7 +57,7 @@
     <button class="primary" type="submit" style="margin-top:12px">Save</button>
   </form>
   <div class="small" style="margin-top:14px">
-    <b>Last timeclock email:</b> {% if roster.timeclock %}{{ roster.timeclock.local_time or roster.timeclock.at }} · fob {{ roster.timeclock.fob }} · {{ roster.timeclock.direction|upper }}{% else %}<span class="muted">none yet (add the Node-RED copy node off the Times output)</span>{% endif %}
+    <b>Last timeclock email:</b> {% if roster.timeclock %}{{ roster.timeclock.local_time or roster.timeclock.at }} · fob {{ roster.timeclock.fob }} · {{ roster.timeclock.direction|upper }}{% else %}<span class="muted">none yet (turn on Gmail direct below)</span>{% endif %}
   </div>
   {% if roster.mode == 'own' %}
   <div class="small" style="margin-top:10px"><b>Compared with Node-RED</b> {% if roster.diff %}<span class="muted">· {{ roster.diff.at }}</span>{% endif %}
@@ -72,6 +72,34 @@
   {% endif %}
   <div class="small" style="margin-top:10px"><a href="{{ url_for('history.parity') }}">Parity: Node-RED's call posts vs Watch Desk's ›</a></div>
 </div>
+
+<form method="post" class="card" style="max-width:760px;margin-bottom:20px;{{ 'border-left:4px solid var(--green)' if gmail.enabled }}" autocomplete="off">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="action" value="gmail">
+  <h2 style="margin-top:0">Gmail (direct)</h2>
+  <p class="small muted" style="margin-top:0">Watch Desk reads the timeclock and CAD / clear-times emails straight from Gmail the moment they land (IMAP IDLE). Read-only: nothing is marked read or moved. Node-RED keeps getting them too.</p>
+  <label class="check"><input type="checkbox" name="gmail_enabled" value="1" {{ 'checked' if gmail.enabled }}> Read Gmail directly</label>
+  <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap">
+    <label style="flex:1 1 240px">Gmail address<input name="gmail_user" value="{{ gmail.user }}" autocomplete="off" autocapitalize="off"></label>
+    <label style="flex:1 1 240px">App password {% if gmail.password_set %}<span class="muted small">(saved · leave blank to keep)</span>{% endif %}
+      <input name="gmail_password" type="password" autocomplete="new-password" placeholder="{{ '••••••••••••••••' if gmail.password_set else '16 letters from Google' }}"></label>
+  </div>
+  <div class="small muted" style="margin-top:4px">Make one at <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a> (needs 2-Step Verification). Use a new one for Watch Desk so it can be revoked on its own.</div>
+  <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap">
+    <label style="flex:1 1 200px">Timeclock label<input name="gmail_times_box" value="{{ gmail.times_box }}"></label>
+    <label style="flex:1 1 200px">CAD / clear-times label<input name="gmail_clears_box" value="{{ gmail.clears_box }}"></label>
+  </div>
+  <button class="primary" type="submit" style="margin-top:12px">Save</button>
+  <div class="small" style="margin-top:14px">
+  {% for key, label in (('times', 'Timeclock'), ('clears', 'CAD / clears')) %}{% set st = gmail.status[key] %}
+    <div style="margin-top:6px"><b>{{ label }}:</b>
+      {% if st.error %}<span style="color:var(--red)">{{ st.error }}</span>
+      {% elif st.connected %}<span class="s-staffed">connected</span> <span class="muted">since {{ st.connected }} UTC{% if st.alive %} · checked {{ st.alive[11:] }}{% endif %}</span>
+      {% else %}<span class="muted">not connected</span>{% endif %}
+      {% if st.last_email %}<div class="muted">Last email {{ st.last_email }} UTC{% if st.last_lag is not none %} · {{ st.last_lag }} s after Gmail got it{% endif %} · {{ st.last_result }}</div>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</form>
 
 <form method="post" class="card" style="max-width:760px">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">

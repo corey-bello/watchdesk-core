@@ -969,3 +969,61 @@ def test_last_unit_clear_is_one_message(client, monkeypatch):
     assert len(sent) == 1, sent
     kind, text = sent[0]
     assert kind == "standby" and "E441 clear" in text and "All" in text and "units available" in text
+
+
+def test_gmail_direct(client, monkeypatch):
+    """Watch Desk reads Gmail itself: routes by mailbox, tracks UIDs (catch-up after a drop), never marks read."""
+    tok, call = _setup_calls(client, monkeypatch)
+    from email.message import EmailMessage
+    from watchdesk import gmail
+
+    def mail(text, html=False):
+        m = EmailMessage(); m["Subject"] = "x"; m["From"] = "a@b"; m["To"] = "c@d"
+        if html:
+            m.set_content("<html><body><p>" + text.replace("\n", "<br>") + "</p></body></html>", subtype="html")
+        else:
+            m.set_content(text)
+        return m.as_bytes()
+
+    class Fake:
+        def __init__(self, msgs): self.msgs = msgs; self.flagged = False
+        def search(self, crit):
+            lo = int(crit[1].split(":")[0]); hi = max(self.msgs)
+            return [u for u in self.msgs if u >= lo] or [hi]   # IMAP '*' always returns the newest
+        def fetch(self, uids, parts): return {u: {b"BODY[]": self.msgs[u]} for u in uids}
+        def add_flags(self, *a): self.flagged = True
+
+    cad = ("BOX: 044-07 CALL: LIFTAST1 - LIFT ASSIST ADDR:6 PATCHWORK CT UNIT: E441 STA44A "
+           "INFO: X DATE: 08-12-26 TIME: 23:50:24 GPS: 39.6 , -76.6 ID: F0812-262000222")
+    f = Fake({10: mail("old mail"), 11: mail(cad, html=True)})
+    app = client.application
+    with app.app_context():
+        from watchdesk.db import set_setting, get_db
+        set_setting("gmail_last_clears", "10"); get_db().commit()
+    assert gmail._process_new(app, f, "clears") == 1           # only UID 11 (10 already handled)
+    assert gmail._process_new(app, f, "clears") == 0           # nothing new: '*' returns 11, filtered out
+    with app.app_context():
+        assert gmail.status()["clears"]["last_result"].startswith("dispatch:")
+        assert get_db().execute("SELECT source FROM calls WHERE cad = '262000222'").fetchone()["source"] == "cad_email"
+    # Two emails arrive while disconnected: both handled on the next pass, in order
+    f.msgs[12] = mail("CodeMessaging message: call 1 unit E441 loc X d 17:00:00 e 17:02:00 a 17:08:00 t 00:00:00 h 00:00:00 c 17:30:00 title X")
+    f.msgs[13] = mail("hello")
+    assert gmail._process_new(app, f, "clears") == 2
+    with app.app_context():
+        from watchdesk.db import get_setting
+        assert get_setting("gmail_last_clears") == "13"
+    assert f.flagged is False                                   # read-only: never marks anything read
+    # Timeclock mailbox routes to the clock
+    t = Fake({5: mail("INOUT:44:12345:IN\nDT: 2026-12-04 18:00:00")})
+    with app.app_context():
+        set_setting("gmail_last_times", "4"); get_db().commit()
+    assert gmail._process_new(app, t, "times") == 1
+    with app.app_context():
+        assert get_setting("timeclock_last")                    # recorded (acts only in Watch Desk mode)
+    # Settings page saves without echoing the password back
+    r = client.post("/manage/integrations", data={"csrf": tok, "action": "gmail", "gmail_enabled": "1",
+                    "gmail_user": "station@example.com", "gmail_password": "abcd efgh ijkl mnop"}, follow_redirects=True)
+    page = r.get_data(as_text=True)
+    assert "Gmail settings saved" in page and "abcdefghijklmnop" not in page and "abcd efgh" not in page
+    with app.app_context():
+        assert get_setting("gmail_password") == "abcdefghijklmnop"

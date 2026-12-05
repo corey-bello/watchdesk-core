@@ -781,6 +781,17 @@ def integrations():
             db.commit()
             flash("Token revoked.")
             return redirect(url_for("manage.integrations"))
+        if f.get("action") == "gmail":
+            set_setting("gmail_enabled", "1" if f.get("gmail_enabled") else "0")
+            set_setting("gmail_user", f.get("gmail_user", "").strip())
+            set_setting("gmail_times_box", f.get("gmail_times_box", "").strip() or "Times")
+            set_setting("gmail_clears_box", f.get("gmail_clears_box", "").strip() or "ClearTimesfromCM")
+            if f.get("gmail_password", "").strip():
+                set_setting("gmail_password", f["gmail_password"].replace(" ", "").strip())   # app passwords show with spaces
+            audit(actor(), "gmail", "on" if f.get("gmail_enabled") else "off")
+            db.commit()
+            flash("Gmail settings saved. Watch Desk connects within 15 seconds; status shows below.")
+            return redirect(url_for("manage.integrations"))
         if f.get("action") == "roster_source":
             val = "own" if f.get("roster_source") == "own" else "mirror"
             set_setting("roster_source", val)
@@ -872,7 +883,10 @@ def _integrations_ctx():
     roster = {"mode": clock_mod.mode(),
               "timeclock": json.loads(get_setting("timeclock_last", "") or "null"),
               "diff": json.loads(get_setting("mirror_diff", "") or "null")}
-    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None, "phone": phone, "roster": roster}
+    from . import gmail as gmail_mod
+    gmail = {**gmail_mod.config(), "status": gmail_mod.status()}
+    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None, "phone": phone,
+            "roster": roster, "gmail": gmail}
 
 
 # ---------------------------------------------------------------- audit
