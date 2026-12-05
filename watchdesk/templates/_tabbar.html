@@ -1,0 +1,28 @@
+{# Phone tab bar: on every signed-in page, including the station screen the app opens to.
+   Live · (sections this user can see) · Me. Desktop uses the top bar instead. #}
+{% if user %}
+<style>
+.tabbar{display:none}
+@media (max-width:860px){
+  .tabbar{display:grid;grid-template-columns:repeat(var(--tabs,4),1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;
+    background:#131519;border-top:1px solid #2c3037;padding-bottom:env(safe-area-inset-bottom);font-family:Inter,system-ui,sans-serif}
+  .tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 0 10px;color:#9aa3ae;text-decoration:none;font-size:11px;font-weight:600}
+  .tabbar a svg{width:22px;height:22px}
+  .tabbar a.on{color:#f4f5f7}
+  .tabbar .tabcount{position:absolute;top:4px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#e3b341;color:#000;font-size:10px;font-weight:800;display:grid;place-items:center}
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+}
+</style>
+{% set ep = request.endpoint %}
+<nav class="tabbar" style="--tabs: {{ nav.sections|length + 2 }}" aria-label="Sections">
+  <a href="{{ url_for('live.page') }}" class="{{ 'on' if ep == 'live.page' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Live</a>
+  {% for s in nav.sections %}
+  <a href="{{ url_for(s.endpoint, **s.kw) }}" class="{{ 'on' if s.on }}">
+    {% if s.key == 'calls' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    {% elif s.key == 'people' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>
+    {% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>{% endif %}
+    {{ s.label }}{% if nav_counts.get(s.key) %}<span class="tabcount">{{ nav_counts[s.key] }}</span>{% endif %}</a>
+  {% endfor %}
+  <a href="{{ url_for('phone.my_notifications') }}" class="{{ 'on' if ep in ('phone.my_notifications', 'auth.change_password') }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.2-6 8-6s7 2 8 6"/></svg>Me</a>
+</nav>
+{% endif %}

@@ -14,7 +14,7 @@ from flask import Flask, g, redirect, request, session, url_for
 
 from . import db
 
-__version__ = "0.20.1"
+__version__ = "0.20.2"
 
 
 def _secret_key(data_dir):

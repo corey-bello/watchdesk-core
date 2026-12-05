@@ -237,7 +237,7 @@ form.inline { display: inline; margin: 0; }
 .narrowpage { max-width: 440px; margin: 64px auto; padding: 0 16px; }
 
 /* ---------- phone ---------- */
-.tabbar, .subnav-sm { display: none; }
+.subnav-sm { display: none; }
 @media (max-width: 860px) {
   header.top { gap: 12px; padding: 0 14px; }
   header.top nav.sections { display: none; }
@@ -250,12 +250,6 @@ form.inline { display: inline; margin: 0; }
   .subnav-sm::-webkit-scrollbar { display: none; }
   .subnav-sm a { flex: none; padding: 6px 12px; border-radius: 16px; text-decoration: none; color: var(--text2); font-size: 13px; font-weight: 600; border: 1px solid var(--line); }
   .subnav-sm a.on { background: var(--text); color: #000; border-color: var(--text); }
-  .tabbar { display: grid; grid-template-columns: repeat(var(--tabs, 4), 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-  .tabbar a { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0 10px; color: var(--muted);
-    text-decoration: none; font-size: 11px; font-weight: 600; }
-  .tabbar a svg { width: 22px; height: 22px; }
-  .tabbar a.on { color: var(--text); }
   .pagehead h1 { font-size: 21px; }
   .card .cardhead, .card .cardbody, .card .cardfoot { padding-left: 16px; padding-right: 16px; }
   .card .cardbody.flush { padding: 0; }

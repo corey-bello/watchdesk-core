@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
-{% block title %}My notifications{% endblock %}
+{% block title %}Me{% endblock %}
 {% block body %}
-{{ ui.head('My notifications', 'Pushes on your phone from the Watch Desk app. Active911 is still the dispatch alert: this is for staffing, standby and who\'s riding.') }}
+{{ ui.head('Me', 'Notifications on your phone, and your account. Active911 is still the dispatch alert: Watch Desk notifications are for staffing, standby and who\'s riding.') }}
 
 <div class="card narrow" id="setup">
   <div class="cardhead"><h2>This phone</h2></div>
@@ -43,6 +43,14 @@
   </tr>{% endfor %}</tbody></table>
 </div>
 {% endif %}
+
+<div class="card narrow">
+  <div class="cardhead"><div><h2>Account</h2><div class="sub">Signed in as <span class="mono">{{ user.username }}</span> · {{ user.role|capitalize }}</div></div></div>
+  <div class="cardfoot" style="justify-content:flex-start">
+    <a class="btn ghost" href="{{ url_for('auth.change_password') }}">Change password</a>
+    <form method="post" action="{{ url_for('auth.logout') }}" style="margin:0 0 0 auto">{{ ui.csrf() }}<button class="ghost" type="submit">Sign out</button></form>
+  </div>
+</div>
 
 <script>
 (function () {

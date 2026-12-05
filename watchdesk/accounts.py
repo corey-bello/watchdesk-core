@@ -65,7 +65,7 @@ def send_link(user, email, first, purpose="welcome"):
                 f"2. Get notifications on your phone:\n"
                 f"   iPhone: open {base_url()} in Safari, tap Share, then Add to Home Screen. Open it from the home screen.\n"
                 f"   Android: open {base_url()} in Chrome, tap ⋮, then Add to Home screen (or Install app).\n"
-                f"   Then tap your initials (top right) → My notifications → Turn on notifications.\n\n"
+                f"   Then open the app, tap Me (bottom right) → Turn on notifications.\n\n"
                 f"Active911 is still the dispatch alert. Watch Desk is for staffing, standby and who's riding.\n")
     else:
         subject = f"Reset your Watch Desk password ({name})"
