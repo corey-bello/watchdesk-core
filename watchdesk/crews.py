@@ -514,16 +514,18 @@ def reminders():
 
 # ------------------------------------------------------------------ standby (message 3)
 
-def recompute(announce=True):
-    """Re-evaluate standby after any change and post it when it changes."""
+def recompute(announce=True, clear_note=None):
+    """Re-evaluate standby after any change and post it when it changes.
+    clear_note: a unit's clear message. If that clear brings every unit home, it goes out as one
+    message with "All units available" and recompute returns (snap, True); else (snap, False)."""
     db = get_db()
     snap = snapshot(db)
-    _standby(db, snap, announce)
+    used = _standby(db, snap, announce, clear_note)
     db.commit()
-    return snap
+    return (snap, used) if clear_note is not None else snap
 
 
-def _standby(db, snap, announce):
+def _standby(db, snap, announce, clear_note=None):
     # Standby starts when a unit actually goes (enroute), never at dispatch (decision 2026-12-03).
     # A call still waiting for a unit only holds a crew for the second-call check and the band.
     busy = bool(snap["runs"])
@@ -553,9 +555,12 @@ def _standby(db, snap, announce):
     set_setting("standby_status", status)
     set_setting("standby_text", text)
     if not announce or (status == last and text == last_text):
-        return
+        return False
     if status == "none" and last != "none":
         name = (db.execute("SELECT name FROM station WHERE id = 1").fetchone() or {"name": "Station"})["name"].split()[0]
+        if clear_note:
+            notify.send("standby", f"{clear_note}\n🟢 All {name} units available")   # one message, not two
+            return True
         notify.send("standby", f"🟢 All {name} units available")
     elif status != "none":
         word = "now " if last not in ("none", "") else ""

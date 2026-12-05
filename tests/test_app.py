@@ -948,3 +948,24 @@ def test_roster_everyone_present_sets_no_zero_count(client, monkeypatch):
     assert client.post("/api/standby/roster", json={"present": present}, headers=H).get_json()["ok"]
     run = client.get("/api/live").get_json()["calls"][0]["units"][0]
     assert run["count"] is None     # nobody left and nobody named: not "short with 0"
+
+
+def test_last_unit_clear_is_one_message(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    import watchdesk.notify as n
+    sent = []
+    monkeypatch.setattr(n, "send", lambda kind, text, wait=False: sent.append((kind, text)) or (True, "x"))
+    import watchdesk.crews as cr, watchdesk.clears as cl
+    monkeypatch.setattr(cr, "notify", n); monkeypatch.setattr(cl, "notify", n)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    call("FIREARESD - FIRE ALARM", "E441", ["K1", "K3", "K4", "K5"])
+    c = client.get("/api/live").get_json()["calls"][0]
+    client.post("/api/run/enroute", json={"unit": "E441", "call_id": c["id"]}, headers={"X-CSRF": tok})
+    client.post("/api/run/count", json={"unit": "E441", "count": 4}, headers={"X-CSRF": tok})
+    sent.clear()
+    body = "CodeMessaging message: call 1 unit E441 loc X d 17:00:00 e 17:02:00 a 17:08:00 t 00:00:00 h 00:00:00 c 17:30:00 title FIRE ALARM"
+    client.post("/api/in/cleartimes", json={"body": body}, headers=H)
+    assert len(sent) == 1, sent
+    kind, text = sent[0]
+    assert kind == "standby" and "E441 clear" in text and "All" in text and "units available" in text

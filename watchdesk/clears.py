@@ -158,10 +158,12 @@ def handle(text):
     if went(p["e"]):
         times = f" · enroute {p['e'][:5]}" + (f" · on scene {p['a'][:5]}" if went(p["a"]) else "") + f" · clear {p['c'][:5]}"
     text_out = words + where + times
-    notify.send("clear", text_out)
     db.commit()
     from . import crews
-    crews.recompute()
+    _snap, merged = crews.recompute(clear_note=text_out)
+    if not merged:
+        notify.send("clear", text_out)   # other units still out: the clear goes on its own
+    db.commit()
     return cid, text_out
 
 
