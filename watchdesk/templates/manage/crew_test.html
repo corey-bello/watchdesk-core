@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Test crew rules{% endblock %}
+{% block body %}
+{{ ui.head('Test crew rules', 'Pick who\'s in station and see which units they can staff. Nothing is saved. Use it after changing seats, crews or driver quals, or to plan ("if these two come in, can we run S442?").', back=url_for('manage.units'), back_label='Units') }}
+
+<form method="get" class="card narrow" id="picker">
+  <div class="cardhead"><div><h2>In station</h2><div class="sub" id="pcount">{{ picked|length }} picked</div></div>
+    <a class="btn sm ghost" href="?from=duty">Use who's on duty now</a></div>
+  <div class="cardbody">
+    <div class="chips" id="chosen" style="margin-bottom:12px"></div>
+    <input type="search" id="find" placeholder="Add a person: type a name" autocomplete="off" aria-label="Add a person">
+    <div id="results" style="margin-top:6px"></div>
+    <div id="hidden"></div>
+  </div>
+  <div class="cardfoot"><a class="btn ghost" href="{{ url_for('manage.crew_test') }}">Clear</a><button class="primary" type="submit">Check</button></div>
+</form>
+
+{% if result %}
+<div class="section-title">Result</div>
+<div class="band {{ result.band.color }}"><span>{{ result.band.text }}</span><small>{{ result.in_station }} in station · {{ result.drivers }} driver{{ '' if result.drivers == 1 else 's' }}</small></div>
+<div class="strip">{% for u in result.strip %}<div><b>{{ u.unit }}</b><span class="s-{{ u.state }}">{{ u.label }}</span>{% if u.primary %} <span class="badge info">Primary</span>{% endif %}</div>{% endfor %}</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var people = {{ members|tojson }}, picked = {{ picked|tojson }};
+  var byId = {}; people.forEach(function (p) { byId[p.id] = p; });
+  var chosen = document.getElementById('chosen'), hidden = document.getElementById('hidden'),
+      find = document.getElementById('find'), results = document.getElementById('results');
+  function draw() {
+    chosen.innerHTML = ''; hidden.innerHTML = '';
+    picked.forEach(function (id) {
+      var p = byId[id]; if (!p) return;
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'chip on'; b.style.fontFamily = 'inherit';
+      b.textContent = p.name + ' ✕'; b.setAttribute('aria-label', 'Remove ' + p.name);
+      b.onclick = function () { picked = picked.filter(function (x) { return x !== id; }); draw(); };
+      chosen.appendChild(b);
+      var h = document.createElement('input'); h.type = 'hidden'; h.name = 'm'; h.value = id; hidden.appendChild(h);
+    });
+    if (!picked.length) chosen.innerHTML = '<span class="muted small">Nobody yet.</span>';
+    document.getElementById('pcount').textContent = picked.length + ' picked';
+  }
+  function search() {
+    var q = find.value.trim().toLowerCase(); results.innerHTML = '';
+    if (!q) return;
+    people.filter(function (p) { return picked.indexOf(p.id) < 0 && p.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 8).forEach(function (p) {
+      var r = document.createElement('button'); r.type = 'button'; r.className = 'ghost';
+      r.style.cssText = 'display:flex;width:100%;justify-content:space-between;margin-top:4px;font-weight:500';
+      r.innerHTML = '<span></span><span class="muted small"></span>';
+      r.firstChild.textContent = p.name; r.lastChild.textContent = p.tags;
+      r.onclick = function () { picked.push(p.id); find.value = ''; results.innerHTML = ''; draw(); find.focus(); };
+      results.appendChild(r);
+    });
+    if (!results.children.length) results.innerHTML = '<span class="muted small">Nobody matches.</span>';
+  }
+  find.addEventListener('input', search);
+  find.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var f = results.querySelector('button'); if (f) f.click(); } });
+  draw();
+})();
+</script>
+{% endblock %}

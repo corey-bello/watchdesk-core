@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Create logins{% endblock %}
 {% block body %}
-{{ ui.head('Create logins for members', 'One login per member. Username is their LOSAP number. Officers (by rank) get the officer role. The next page has printable slips with temporary passwords, shown only there.', back=url_for('manage.users'), back_label='Logins') }}
+{{ ui.head('Create logins for members', 'One login per member. Username is their LOSAP number. Officers (by rank) get the officer role. The next page has printable slips with temporary passwords, shown only there.', back=url_for('manage.members'), back_label='Members') }}
 {% if not ready %}<div class="card narrow"><div class="empty">Every active member with a LOSAP number already has a login.</div></div>{% else %}
 <form method="post" class="card narrow">
   {{ ui.csrf() }}

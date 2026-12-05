@@ -9,7 +9,7 @@ from flask import (Blueprint, abort, flash, g, jsonify, redirect, render_templat
 from werkzeug.security import generate_password_hash
 
 from . import importer, mirror, notify, repo
-from .auth import ROLES, actor, login_required, password_problem, temp_password
+from .auth import ROLES, actor, login_required, password_problem, role_at_least, temp_password
 from .db import audit, event, get_db, get_setting, set_setting
 from .staffing import STATE_LABELS, station_status
 
@@ -33,14 +33,7 @@ def staffing():
     from . import crews as crews_mod
     live = crews_mod.station()
     snap = live.pop("snap")
-    members = db.execute(
-        "SELECT * FROM members WHERE active = 1 ORDER BY last, first"
-    ).fetchall()
     ranks = repo.ranks_by_id()
-    quals = repo.quals_by_member()
-    picked = request.args.getlist("m")
-    whatif = station_status(units, repo.people(picked)) if picked else None
-    on_duty_ids = {r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")}
     riding = {}
     for ri in snap["runs"]:
         r = ri["run"]
@@ -55,11 +48,27 @@ def staffing():
     standby = {"status": get_setting("standby_status", "none"), "text": get_setting("standby_text", "")}
     return render_template(
         "manage/staffing.html",
-        riding=riding, in_station=in_station, standby=standby,
-        live=live, whatif=whatif, picked=set(picked), units=units,
-        members=members, ranks=ranks, quals=quals, on_duty_ids=on_duty_ids,
-        display_name=repo.display_name,
+        riding=riding, in_station=in_station, standby=standby, live=live, units=units,
     )
+
+
+@bp.route("/manage/units/test")
+@login_required("officer")
+def crew_test():
+    """Test crew rules: pick people, see what they could staff. Nothing is saved."""
+    db = get_db()
+    units = repo.units()
+    ranks = repo.ranks_by_id()
+    quals = repo.quals_by_member()
+    members = [{"id": m["id"], "name": repo.display_name(m, ranks),
+                "tags": " · ".join(x for x in ("FF" if m["is_ff"] else "", "EMT" if m["is_emt"] else "",
+                                                ("drives " + ", ".join(sorted(quals.get(m["id"], ())))) if quals.get(m["id"]) else "") if x)}
+               for m in db.execute("SELECT * FROM members WHERE active = 1 ORDER BY last, first")]
+    picked = [int(x) for x in request.args.getlist("m") if x.isdigit()]
+    if request.args.get("from") == "duty":
+        picked = [r["member_id"] for r in db.execute("SELECT member_id FROM on_duty")]
+    result = station_status(units, repo.people([str(x) for x in picked])) if picked else None
+    return render_template("manage/crew_test.html", members=members, picked=picked, result=result, units=units)
 
 
 # ---------------------------------------------------------------- calls
@@ -294,34 +303,21 @@ def members():
     show = request.args.get("show", "active")
     q = "SELECT * FROM members" + (" WHERE active = 1" if show == "active" else "") + " ORDER BY last, first"
     rows = db.execute(q).fetchall()
+    return render_template("manage/members.html", **_members_ctx(rows, show))
+
+
+def _members_ctx(rows, show, temp=None):
+    """Members list: one row per person, their sign-in included. Logins with no member listed apart."""
+    db = get_db()
     fobs = {}
     for f in db.execute("SELECT * FROM fobs"):
         fobs.setdefault(f["member_id"], []).append(f["key_code"])
-    return render_template(
-        "manage/members.html",
-        rows=rows, units=repo.units(), quals=repo.quals_by_member(),
-        ranks=repo.ranks_by_id(), fobs=fobs, show=show, display_name=repo.display_name,
-    )
-
-
-@bp.route("/manage/members/<int:mid>/qual", methods=["POST"])
-@login_required("officer")
-def toggle_qual(mid):
-    db = get_db()
-    data = request.get_json(silent=True) or {}
-    code, on = data.get("unit"), bool(data.get("on"))
-    member = db.execute("SELECT * FROM members WHERE id = ?", (mid,)).fetchone()
-    if not member or not db.execute("SELECT 1 FROM units WHERE code = ?", (code,)).fetchone():
-        abort(404)
-    if on:
-        db.execute("INSERT OR IGNORE INTO driver_quals (member_id, unit_code) VALUES (?, ?)", (mid, code))
-    else:
-        db.execute("DELETE FROM driver_quals WHERE member_id = ? AND unit_code = ?", (mid, code))
-    audit(actor(), "driver_qual_" + ("added" if on else "removed"),
-          f"{member['first']} {member['last']} · {code}")
-    event("member_changed", {"member_id": mid})
-    db.commit()
-    return jsonify(ok=True)
+    logins = {u["member_id"]: u for u in db.execute("SELECT * FROM users WHERE member_id IS NOT NULL")}
+    orphans = db.execute("SELECT * FROM users WHERE member_id IS NULL ORDER BY username").fetchall()
+    all_members = db.execute("SELECT id, first, last FROM members WHERE active = 1 ORDER BY last, first").fetchall()
+    return dict(rows=rows, units=repo.units(), quals=repo.quals_by_member(), ranks=repo.ranks_by_id(), fobs=fobs,
+                show=show, display_name=repo.display_name, logins=logins, orphans=orphans, roles=ROLES,
+                all_members=all_members, temp=temp, can_logins=role_at_least("admin"))
 
 
 @bp.route("/manage/members/new", methods=["GET", "POST"])
@@ -340,7 +336,8 @@ def member_edit(mid=None):
         if g.user["role"] != "admin":
             abort(403)
         db.execute("DELETE FROM members WHERE id = ?", (mid,))  # fobs, quals, on duty, crews go with it
-        db.execute("UPDATE users SET member_id = NULL WHERE member_id = ?", (mid,))
+        db.execute("DELETE FROM users WHERE member_id = ? AND id != ?", (mid, g.user["id"]))   # same person: login goes too
+        db.execute("UPDATE users SET member_id = NULL WHERE member_id = ?", (mid,))            # your own login stays
         audit(actor(), "member_deleted", f"{member['first']} {member['last']} (LOSAP {member['losap'] or '-'})")
         db.commit()
         flash(f"Deleted {member['first']} {member['last']}.")
@@ -382,13 +379,17 @@ def member_edit(mid=None):
             db.execute("DELETE FROM fobs WHERE member_id = ?", (mid,))
             for fob in fob_list:
                 db.execute("INSERT INTO fobs (key_code, member_id) VALUES (?, ?)", (fob, mid))
+            before = {r["unit_code"] for r in db.execute("SELECT unit_code FROM driver_quals WHERE member_id = ?", (mid,))}
             db.execute("DELETE FROM driver_quals WHERE member_id = ?", (mid,))
+            after = set()
             for u in units:
                 if request.form.get("qual_" + u.code):
                     db.execute("INSERT INTO driver_quals (member_id, unit_code) VALUES (?, ?)", (mid, u.code))
+                    after.add(u.code)
+            qual_note = " ".join([f"+{c}" for c in sorted(after - before)] + [f"−{c}" for c in sorted(before - after)])
             if not _flag("active") and action == "member_updated":
                 db.execute("DELETE FROM on_duty WHERE member_id = ?", (mid,))
-            audit(actor(), action, f"{first} {last}")
+            audit(actor(), action, f"{first} {last}" + (f" · drives {qual_note}" if qual_note and action == "member_updated" else ""))
             event("member_changed", {"member_id": mid})
             db.commit()
             flash(f"Saved {first} {last}.")
@@ -396,7 +397,12 @@ def member_edit(mid=None):
     fobs = [r["key_code"] for r in db.execute("SELECT key_code FROM fobs WHERE member_id = ?", (mid,))] if mid else []
     quals = repo.quals_by_member().get(mid, set()) if mid else set()
     ranks = db.execute("SELECT * FROM ranks ORDER BY sort, id").fetchall()
-    return render_template("manage/member_edit.html", member=member, units=units,
+    login = db.execute("SELECT * FROM users WHERE member_id = ?", (mid,)).fetchone() if mid else None
+    suggest = {"username": (member["losap"] or "").strip() if member else "",
+               "role": "officer" if member and member["rank_id"] and (db.execute(
+                   "SELECT is_officer FROM ranks WHERE id = ?", (member["rank_id"],)).fetchone() or {"is_officer": 0})["is_officer"] else "member"}
+    return render_template("manage/member_edit.html", member=member, units=units, login=login, roles=ROLES,
+                           suggest=suggest, can_logins=role_at_least("admin"),
                            fobs=fobs, quals=quals, ranks=ranks, error=error, form=request.form)
 
 
@@ -640,11 +646,20 @@ def users():
                 temp = (target["username"], pw)
             db.commit()
             if not temp:
-                return redirect(url_for("manage.users"))
-    rows = db.execute("SELECT u.*, m.first, m.last FROM users u LEFT JOIN members m ON m.id = u.member_id "
-                      "ORDER BY u.username").fetchall()
-    members = db.execute("SELECT id, first, last FROM members WHERE active = 1 ORDER BY last, first").fetchall()
-    return render_template("manage/users.html", rows=rows, members=members, roles=ROLES, temp=temp)
+                return redirect(_back(url_for("manage.members")))
+    elif request.method == "GET":
+        return redirect(url_for("manage.members"))
+    if temp and _back(None):
+        flash(f"Temporary password for {temp[0]}: {temp[1]} (shown once)")
+        return redirect(_back(None))
+    rows = db.execute("SELECT * FROM members WHERE active = 1 ORDER BY last, first").fetchall()
+    return render_template("manage/members.html", **_members_ctx(rows, "active", temp=temp))
+
+
+def _back(default):
+    """Where a form came from (only our own member pages / Members list)."""
+    nxt = request.form.get("next", "")
+    return nxt if nxt.startswith("/manage/members") else default
 
 
 def _no_login_members(db):
@@ -689,8 +704,39 @@ def users_bulk():
         audit(actor(), "users_bulk_created", f"{len(made)} logins")
         db.commit()
         url = get_setting("public_url", "") or request.host_url.rstrip("/")
-        return render_template("manage/user_slips.html", made=made, url=url, qr=_qr_svg(url + "/login"))
+        return render_template("manage/user_slips.html", made=made, url=url, qr=_qr_svg(url + "/login"),
+                               back=url_for("manage.members"))
     return render_template("manage/users_bulk.html", ready=ready, skipped=skipped)
+
+
+@bp.route("/manage/members/<int:mid>/login", methods=["POST"])
+@login_required("admin")
+def member_login_create(mid):
+    """Give this member a login: temporary password, printable slip."""
+    db = get_db()
+    m = db.execute("SELECT * FROM members WHERE id = ?", (mid,)).fetchone()
+    if not m:
+        abort(404)
+    username = request.form.get("username", "").strip()
+    role = request.form.get("role")
+    if db.execute("SELECT 1 FROM users WHERE member_id = ?", (mid,)).fetchone():
+        flash(f"{m['first']} already has a login.")
+        return redirect(url_for("manage.member_edit", mid=mid))
+    if not username or role not in ROLES:
+        flash("Enter a username and pick a role.")
+        return redirect(url_for("manage.member_edit", mid=mid))
+    if db.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (username,)).fetchone():
+        flash(f"The username {username} is already taken.")
+        return redirect(url_for("manage.member_edit", mid=mid))
+    pw = temp_password()
+    db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) VALUES (?,?,?,?,1)",
+               (username, generate_password_hash(pw), role, mid))
+    audit(actor(), "user_added", f"{username} ({role}) for {m['first']} {m['last']}")
+    db.commit()
+    url = get_setting("public_url", "") or request.host_url.rstrip("/")
+    return render_template("manage/user_slips.html", url=url, qr=_qr_svg(url + "/login"),
+                           back=url_for("manage.member_edit", mid=mid),
+                           made=[{"name": repo.display_name(m, repo.ranks_by_id()), "losap": username, "role": role, "password": pw}])
 
 
 @bp.route("/manage/users/<int:uid>/slip", methods=["POST"])
@@ -709,6 +755,7 @@ def user_slip(uid):
     name = repo.display_name(u, repo.ranks_by_id()) if u["first"] else u["username"]
     url = get_setting("public_url", "") or request.host_url.rstrip("/")
     return render_template("manage/user_slips.html", url=url, qr=_qr_svg(url + "/login"),
+                           back=url_for("manage.member_edit", mid=u["member_id"]) if u["member_id"] else url_for("manage.members"),
                            made=[{"name": name, "losap": u["username"], "role": u["role"], "password": pw}])
 
 

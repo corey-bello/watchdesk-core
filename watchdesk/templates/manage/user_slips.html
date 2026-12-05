@@ -17,8 +17,8 @@
 </style></head>
 <body>
 <div class="bar"><b>{{ made|length }} login{{ '' if made|length == 1 else 's' }} ready.</b>
-  <span>Print or save as PDF now. These passwords aren't shown again (you can reset anyone later on Users).</span>
-  <button onclick="print()">Print</button></div>
+  <span>Print or save as PDF now. These passwords aren't shown again (you can reset anyone's later on their member page).</span>
+  <button onclick="print()">Print</button>{% if back %}<a href="{{ back }}" style="margin-left:auto;color:#000;font-weight:600">Done ›</a>{% endif %}</div>
 <div class="grid">
 {% for m in made %}
   <div class="slip">

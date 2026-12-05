@@ -63,18 +63,21 @@ def test_full_flow(client):
         content_type="multipart/form-data")
     assert r.status_code == 302, r.get_data(as_text=True)[:500]
     page = client.get("/manage/members").get_data(as_text=True)
-    assert "Ryan Campion" in page and "K1, K2" in page and "Spare" not in page
+    assert "Ryan Campion" in page and "Spare" not in page
+    rc = re.search(r'href="(/manage/members/\d+)"[^>]*>Ryan Campion', page).group(1)
+    assert "K1, K2" in client.get(rc).get_data(as_text=True)          # fobs live on the person's page
 
-    # Toggle a qual via the instant-save endpoint.
-    mid = re.search(r'data-m="(\d+)" data-u="TT446"', page).group(1)
-    r = client.post(f"/manage/members/{mid}/qual", json={"unit": "TT446", "on": True},
-                    headers={"X-CSRF": tok})
-    assert r.get_json() == {"ok": True}
+    # Driver quals are edited on the person's page (Save), not from the list.
+    r = client.post(rc, data={"csrf": tok, "first": "Ryan", "last": "Campion", "losap": "1001", "fobs": "K1, K2",
+                              "is_ff": "1", "active": "1", "qual_E441": "1", "qual_S442": "1", "qual_TT446": "1"})
+    assert r.status_code == 302
+    assert "E441 · S442 · TT446" in client.get("/manage/members").get_data(as_text=True)
 
-    # What-if staffing: everyone imported = 1 driver + 3 FF -> GREEN E441 or S442.
-    ids = re.findall(r'name="m" value="(\d+)"', client.get("/staffing").get_data(as_text=True))
-    page = client.get("/staffing?" + "&".join(f"m={i}" for i in ids)).get_data(as_text=True)
+    # Crew rules test (Setup → Units): everyone imported = 1 driver + 3 FF -> GREEN E441 or S442.
+    ids = re.findall(r'class="rowlink" href="/manage/members/(\d+)"', client.get("/manage/members").get_data(as_text=True))
+    page = client.get("/manage/units/test?" + "&".join(f"m={i}" for i in ids)).get_data(as_text=True)
     assert "Staffed: E441 or S442" in page
+    assert "What if" not in client.get("/staffing").get_data(as_text=True)    # On duty is live status only
 
     # API needs a login; works with the session.
     assert client.get("/api/staffing").status_code == 200
@@ -102,7 +105,7 @@ def test_full_flow(client):
     client.post("/login", data={"csrf": tok3, "username": "corey", "password": "correct horse 1"})
     tok3 = csrf(client, "/manage/units")
     page = client.get("/manage/audit").get_data(as_text=True)
-    assert "roster import" in page.lower() and "driver qual added" in page.lower()
+    assert "roster import" in page.lower() and "member updated" in page.lower()
 
 
 def test_api_requires_login(client):
@@ -490,11 +493,11 @@ def test_delete_member_and_user(client):
     client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
         "file": (BytesIO(CSV.encode()), "r.csv"), "driver_units": ["E441"]}, content_type="multipart/form-data")
     page = client.get("/manage/members").get_data(as_text=True)
-    mid = re.search(r'/manage/members/(\d+)">Edit</a>', page).group(1)
+    mid = re.search(r'class="rowlink" href="/manage/members/(\d+)"', page).group(1)
     r = client.post(f"/manage/members/{mid}", data={"csrf": tok, "action": "delete"}, follow_redirects=True)
     assert "Deleted" in r.get_data(as_text=True)
     client.post("/manage/users", data={"csrf": tok, "action": "add", "username": "tmp", "role": "viewer"})
-    page = client.get("/manage/users").get_data(as_text=True)
+    page = client.get("/manage/members").get_data(as_text=True)      # logins without a member are listed there
     uid = re.findall(r'name="uid" value="(\d+)"', page)[-1]
     r = client.post("/manage/users", data={"csrf": tok, "action": "delete", "uid": uid}, follow_redirects=True)
     assert "<b>tmp</b>" not in r.get_data(as_text=True)

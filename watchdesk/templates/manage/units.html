@@ -2,6 +2,7 @@
 {% block title %}Units{% endblock %}
 {% block body %}
 {% call ui.head('Units', 'Each unit\'s standard crew, and whether it\'s in service. Primary units set the station status color.') %}
+  <a class="btn ghost" href="{{ url_for('manage.crew_test') }}">Test crew rules</a>
   {% if role_at_least('admin') %}<a class="btn primary" href="{{ url_for('manage.unit_edit') }}">Add unit</a>{% endif %}
 {% endcall %}
 <div class="card">

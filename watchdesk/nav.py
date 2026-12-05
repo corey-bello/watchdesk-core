@@ -16,15 +16,15 @@ SECTIONS = [
     ]),
     ("people", "People", "viewer", [
         (None, "On duty", "manage.staffing", {}, "viewer", []),
-        (None, "Members", "manage.members", {}, "officer", ["manage.member_edit"]),
-        (None, "Logins", "manage.users", {}, "admin", ["manage.users_bulk", "manage.user_slip"]),
-        (None, "Ranks", "manage.ranks", {}, "admin", []),
-        (None, "Import roster", "manage.roster_import", {}, "admin", []),
+        (None, "Members", "manage.members", {}, "officer",
+         ["manage.member_edit", "manage.users", "manage.users_bulk", "manage.user_slip", "manage.roster_import"]),
     ]),
     ("setup", "Setup", "officer", [
-        ("Station", "Station", "manage.station_settings", {}, "admin", []),
-        ("Station", "Units", "manage.units", {}, "officer", ["manage.unit_edit"]),
-        ("Station", "Call types", "manage.categories_list", {}, "officer", ["manage.category_edit"]),
+        # Agency: set once, rarely changes.
+        ("Agency", "Station", "manage.station_settings", {}, "admin", []),
+        ("Agency", "Units", "manage.units", {}, "officer", ["manage.unit_edit", "manage.crew_test"]),
+        ("Agency", "Call types", "manage.categories_list", {}, "officer", ["manage.category_edit"]),
+        ("Agency", "Ranks", "manage.ranks", {}, "admin", []),
         ("Connections", "Gmail", "manage.setup", {"page": "gmail"}, "admin", []),
         ("Connections", "GroupMe", "manage.setup", {"page": "groupme"}, "admin", []),
         ("Connections", "Active911", "manage.setup", {"page": "active911"}, "admin", []),

@@ -33,19 +33,5 @@
   <div class="section-title">{% if standby.status != 'none' %}Standby · {% if standby.status == 'confirmed' %}<span class="s-staffed">crew confirmed</span>{% else %}<span style="color:var(--yellow)">crew pending</span>{% endif %}{% else %}In station{% endif %} · {{ in_station|length }}</div>
   <div class="card"><div class="cardbody">{{ in_station|map(attribute='name')|join(', ') or 'Nobody' }}</div></div>
 
-  <form method="get" class="card">
-    <div class="cardhead"><div><h2>What if</h2><div class="sub">Pick who's in station and check what that staffs. Nothing is saved: use it to test driver quals and seats.</div></div></div>
-    <div class="cardbody">
-      <div class="people">
-        {% for m in members %}
-        <label><input type="checkbox" name="m" value="{{ m.id }}" {{ 'checked' if (m.id|string) in picked or (not picked and m.id in on_duty_ids) }}>
-          <span>{{ display_name(m, ranks) }}</span>
-          <span class="muted">{{ 'FF' if m.is_ff }}{{ ' · EMT' if m.is_emt }}{% if quals.get(m.id) %} · DRV {{ quals[m.id]|length }}{% endif %}</span></label>
-        {% endfor %}
-      </div>
-      {% if whatif %}<div style="margin-top:20px">{{ status(whatif) }}</div>{% endif %}
-    </div>
-    <div class="cardfoot"><a class="btn ghost" href="{{ url_for('manage.staffing') }}">Reset</a><button class="primary" type="submit">Check</button></div>
-  </form>
 {% endif %}
 {% endblock %}

@@ -1,48 +1,94 @@
 {% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Members{% endblock %}
 {% block body %}
-{% call ui.head('Members', 'Tap a unit to give or take away a driver qual. Changes save right away.') %}
-  {% if show == 'active' %}<a class="btn ghost" href="?show=all">Show inactive</a>{% else %}<a class="btn ghost" href="?">Hide inactive</a>{% endif %}
+{% call ui.head('Members', 'Everyone on the roster, with what they can drive and how they sign in. Open a person to change anything.') %}
+  {% if can_logins %}<a class="btn ghost" href="{{ url_for('manage.roster_import') }}">Import roster</a><a class="btn ghost" href="{{ url_for('manage.users_bulk') }}">Create logins</a>{% endif %}
   <a class="btn primary" href="{{ url_for('manage.member_edit') }}">Add member</a>
 {% endcall %}
+
+{% if temp %}
+<div class="card narrow" style="border-color:var(--yellow)">
+  <div class="cardhead"><div><h2>Temporary password for {{ temp[0] }}</h2><div class="sub">Shown once. They choose their own at first sign-in.</div></div></div>
+  <div class="cardbody"><div class="secret" style="font-size:20px">{{ temp[1] }}</div></div>
+</div>
+{% endif %}
+
 <div class="card">
+  <div class="cardbody" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <input type="search" id="find" placeholder="Search name, LOSAP, fob or unit" aria-label="Search members" style="flex:1;min-width:200px" autocomplete="off">
+    {% if show == 'active' %}<a class="btn ghost sm" href="?show=all">Show inactive</a>{% else %}<a class="btn ghost sm" href="?">Hide inactive</a>{% endif %}
+  </div>
 {% if not rows %}
-  <div class="empty">No members yet.{% if role_at_least('admin') %} <a href="{{ url_for('manage.roster_import') }}">Import the roster</a> or add people one at a time.{% endif %}</div>
+  <div class="empty">No members yet.{% if can_logins %} <a href="{{ url_for('manage.roster_import') }}">Import the roster</a> or add people one at a time.{% endif %}</div>
 {% else %}
-  <table class="rt">
-    <thead><tr><th>Name</th><th>LOSAP</th><th>Roles</th><th>Drives</th><th></th></tr></thead>
+  <table class="rt clickable" id="list">
+    <thead><tr><th>Name</th><th>LOSAP</th><th>Certs</th><th>Drives</th><th>Sign-in</th></tr></thead>
     <tbody>
-    {% for m in rows %}
-    <tr class="{{ 'dim' if not m.active }}">
-      <td><a class="rowlink" href="{{ url_for('manage.member_edit', mid=m.id) }}">{{ display_name(m, ranks) }}</a>
-        {% if not m.active %} <span class="badge outline">Inactive</span>{% endif %}
-        {% if fobs.get(m.id) %}<span class="sub mono">Fob {{ fobs.get(m.id)|join(', ') }}</span>{% endif %}</td>
+    {% for m in rows %}{% set u = logins.get(m.id) %}{% set q = quals.get(m.id, ())|list|sort %}
+    <tr class="{{ 'dim' if not m.active }}" data-href="{{ url_for('manage.member_edit', mid=m.id) }}"
+        data-find="{{ (m.first ~ ' ' ~ m.last ~ ' ' ~ (m.losap or '') ~ ' ' ~ q|join(' ') ~ ' ' ~ fobs.get(m.id, [])|join(' ') ~ ' ' ~ (u.username if u else ''))|lower }}">
+      <td><a class="rowlink" href="{{ url_for('manage.member_edit', mid=m.id) }}">{{ display_name(m, ranks) }}</a>{% if not m.active %} <span class="badge outline">Inactive</span>{% endif %}</td>
       <td class="mono" data-l="LOSAP">{{ m.losap or '—' }}</td>
-      <td data-l="Roles" class="nowrap">{% if m.is_ff %}<span class="badge">FF</span> {% endif %}{% if m.is_emt %}<span class="badge">EMT</span>{% endif %}{% if not m.is_ff and not m.is_emt %}<span class="muted">—</span>{% endif %}</td>
-      <td data-l="Drives"><div class="chips">
-        {% for u in units %}<button type="button" class="chip {{ 'on' if u.code in quals.get(m.id, ()) }}" data-m="{{ m.id }}" data-u="{{ u.code }}"
-          aria-pressed="{{ 'true' if u.code in quals.get(m.id, ()) else 'false' }}" aria-label="{{ m.first }} {{ m.last }} drives {{ u.code }}">{{ u.code }}</button>{% endfor %}
-      </div></td>
-      <td class="r actions"><a class="btn sm ghost" href="{{ url_for('manage.member_edit', mid=m.id) }}">Edit</a></td>
+      <td data-l="Certs" class="nowrap">{% if m.is_ff %}<span class="badge">FF</span> {% endif %}{% if m.is_emt %}<span class="badge">EMT</span>{% endif %}{% if not m.is_ff and not m.is_emt %}<span class="muted">—</span>{% endif %}</td>
+      <td data-l="Drives" class="mono small">{{ q|join(' · ') if q else '—' }}</td>
+      <td data-l="Sign-in">{% if not u %}<span class="muted">No login</span>
+        {% elif not u.active %}<span class="badge bad">Blocked</span>
+        {% elif u.must_change_pw %}<span class="badge warn">Temp password</span>
+        {% else %}<span class="badge {{ 'info' if u.role in ('officer', 'admin') else 'outline' }}">{{ u.role }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
-  <div class="cardfoot"><span class="left">{{ rows|length }} member{{ '' if rows|length == 1 else 's' }}</span></div>
+  <div class="empty" id="none" style="display:none">Nobody matches.</div>
+  <div class="cardfoot"><span class="left" id="count">{{ rows|length }} member{{ '' if rows|length == 1 else 's' }}</span></div>
 {% endif %}
 </div>
+
+{% if can_logins and orphans %}
+<div class="section-title">Logins without a member</div>
+<div class="card">
+  <table class="rt">
+    <thead><tr><th>Login</th><th>Role</th><th>Link to a member</th><th></th></tr></thead>
+    <tbody>{% for u in orphans %}<tr>
+      <td><b>{{ u.username }}</b>{% if u.id == user.id %} <span class="badge outline">You</span>{% endif %}</td>
+      <td data-l="Role"><span class="badge outline">{{ u.role }}</span></td>
+      <td data-l="Link to a member"><form method="post" action="{{ url_for('manage.users') }}">{{ ui.csrf() }}<input type="hidden" name="uid" value="{{ u.id }}"><input type="hidden" name="action" value="member">
+        <select name="member_id" onchange="this.form.submit()" style="width:auto;max-width:220px" aria-label="Member for {{ u.username }}"><option value="">Not linked</option>
+          {% for m in all_members %}<option value="{{ m.id }}">{{ m.last }}, {{ m.first }}</option>{% endfor %}</select></form></td>
+      <td class="r actions">{% if u.id != user.id %}<form method="post" action="{{ url_for('manage.users') }}">{{ ui.csrf() }}<input type="hidden" name="uid" value="{{ u.id }}">
+        <button class="sm danger" name="action" value="delete" onclick="return confirm('Delete the login {{ u.username }}?')">Delete</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  <form method="post" action="{{ url_for('manage.users') }}" class="cardfoot" style="flex-wrap:wrap">{{ ui.csrf() }}<input type="hidden" name="action" value="add">
+    <span class="left">For logins that aren't a person on the roster (e.g. a shared viewer).</span>
+    <input name="username" placeholder="Username" required style="max-width:160px" aria-label="New login username" autocapitalize="off">
+    <select name="role" style="width:auto" aria-label="New login role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == 'viewer' }}>{{ r|capitalize }}</option>{% endfor %}</select>
+    <button type="submit">Add login</button></form>
+</div>
+{% elif can_logins %}
+<p class="small muted">Need a login that isn't a roster member, like a shared viewer? <a href="#" onclick="document.getElementById('addorphan').style.display='';this.parentNode.style.display='none';return false">Add one</a>.</p>
+<form method="post" action="{{ url_for('manage.users') }}" class="card narrow" id="addorphan" style="display:none">{{ ui.csrf() }}<input type="hidden" name="action" value="add">
+  <div class="cardhead"><h2>Login without a member</h2></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="ou">Username</label><input id="ou" name="username" required autocapitalize="off"></div>
+    <div class="field"><label for="or">Role</label><select id="or" name="role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == 'viewer' }}>{{ r|capitalize }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">Add login</button></div>
+</form>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
-document.querySelectorAll('.chip[data-m]').forEach(function (b) {
-  b.addEventListener('click', function () {
-    var on = !b.classList.contains('on');
-    b.disabled = true;
-    wdPost('/manage/members/' + b.dataset.m + '/qual', { unit: b.dataset.u, on: on })
-      .then(function () { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); wdToast(b.dataset.u + (on ? ' qual added' : ' qual removed')); })
-      .catch(function (e) { wdToast(e.message, true); })
-      .finally(function () { b.disabled = false; });
+(function () {
+  var rows = document.querySelectorAll('#list tbody tr'), f = document.getElementById('find');
+  rows.forEach(function (r) { r.addEventListener('click', function (e) { if (!e.target.closest('a,button,select,input')) location.href = r.dataset.href; }); });
+  if (!f) return;
+  f.addEventListener('input', function () {
+    var q = f.value.trim().toLowerCase(), n = 0;
+    rows.forEach(function (r) { var hit = !q || q.split(/\s+/).every(function (w) { return r.dataset.find.indexOf(w) >= 0; }); r.style.display = hit ? '' : 'none'; if (hit) n++; });
+    document.getElementById('count').textContent = n + (n === 1 ? ' member' : ' members');
+    document.getElementById('none').style.display = n ? 'none' : '';
   });
-});
+})();
 </script>
 {% endblock %}

@@ -1,9 +1,10 @@
 {% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
-{% block title %}{{ 'Edit member' if member else 'Add member' }}{% endblock %}
+{% block title %}{{ (member.first ~ ' ' ~ member.last) if member else 'Add member' }}{% endblock %}
 {% block body %}
 {% set v = form if error else (member or {}) %}
 {{ ui.head((member.first ~ ' ' ~ member.last) if member else 'Add member', back=url_for('manage.members'), back_label='Members') }}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
 <form method="post" class="card narrow">
   {{ ui.csrf() }}
   <div class="cardhead"><h2>Details</h2></div>
@@ -18,32 +19,80 @@
     <div class="field"><label for="f5">Key fobs</label><input id="f5" name="fobs" class="mono" value="{{ form.fobs if error else fobs|join(', ') }}"><span class="hint">Separate with commas</span></div>
     <div class="field"><label for="f6">GroupMe user ID</label><input id="f6" name="groupme_user_id" class="mono" value="{{ v.groupme_user_id or '' }}"><span class="hint">For /in and /out in GroupMe</span></div>
   </div>
-  <div class="cardbody" style="padding-top:0">
-    <div class="label" style="margin-bottom:10px">Certifications</div>
-    <div style="display:flex;gap:24px;flex-wrap:wrap">
-      <label class="check"><input type="checkbox" name="is_ff" value="1" {{ 'checked' if v.is_ff }}> Firefighter</label>
-      <label class="check"><input type="checkbox" name="is_emt" value="1" {{ 'checked' if v.is_emt }}> EMT</label>
-    </div>
-    <div class="label" style="margin:20px 0 10px">Drives</div>
-    <div style="display:flex;gap:10px 20px;flex-wrap:wrap">
-      {% for u in units %}<label class="check"><input type="checkbox" name="qual_{{ u.code }}" value="1" {{ 'checked' if (u.code in quals and not error) or form.get('qual_' ~ u.code) }}> <span class="mono">{{ u.code }}</span></label>
-      {% else %}<span class="muted">No units yet.</span>{% endfor %}
-    </div>
-    {% if member %}
-    <div class="label" style="margin:20px 0 10px">Membership</div>
-    <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if v.active }}> <span>Active member<span class="hint">Inactive members can't log in and drop off the station screen. Their history stays.</span></span></label>
-    {% endif %}
-    <div class="field" style="margin-top:20px"><label for="f7">Notes</label><textarea id="f7" name="notes" rows="2">{{ v.notes or '' }}</textarea></div>
+
+  <div class="cardhead" style="border-top:1px solid var(--line)"><h2>Certifications</h2></div>
+  <div class="cardbody" style="display:flex;gap:24px;flex-wrap:wrap">
+    <label class="check"><input type="checkbox" name="is_ff" value="1" {{ 'checked' if v.is_ff }}> Firefighter</label>
+    <label class="check"><input type="checkbox" name="is_emt" value="1" {{ 'checked' if v.is_emt }}> EMT</label>
+  </div>
+
+  <div class="cardhead" style="border-top:1px solid var(--line)"><div><h2>Drives</h2><div class="sub">Units {{ member.first if member else 'they' }} can drive. Driver seats need this.</div></div></div>
+  <div class="cardbody" style="display:flex;gap:10px 22px;flex-wrap:wrap">
+    {% for u in units %}<label class="check"><input type="checkbox" name="qual_{{ u.code }}" value="1" {{ 'checked' if (u.code in quals and not error) or form.get('qual_' ~ u.code) }}> <span class="mono">{{ u.code }}</span> <span class="muted small">{{ u.label }}</span></label>
+    {% else %}<span class="muted">No units yet.</span>{% endfor %}
+  </div>
+
+  <div class="cardhead" style="border-top:1px solid var(--line)"><h2>Other</h2></div>
+  <div class="cardbody" style="display:flex;flex-direction:column;gap:16px">
+    {% if member %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if v.active }}> <span>Active member<span class="hint">Inactive members can't sign in and drop off the station screen. Their history stays.</span></span></label>{% endif %}
+    <div class="field"><label for="f7">Notes</label><textarea id="f7" name="notes" rows="2">{{ v.notes or '' }}</textarea></div>
   </div>
   <div class="cardfoot"><a class="btn ghost" href="{{ url_for('manage.members') }}">Cancel</a><button class="primary" type="submit">{{ 'Save' if member else 'Add member' }}</button></div>
 </form>
 
-{% if member and role_at_least('admin') %}
-<form method="post" class="card narrow danger-zone">
-  {{ ui.csrf() }}
-  <div class="cardhead"><div><h2>Delete member</h2><div class="sub">Removes {{ member.first }} for good, with their fobs and driver quals. To keep their history, make them inactive instead.</div></div>
-    <button class="danger" type="submit" name="action" value="delete" formnovalidate
-      onclick="return confirm('Delete {{ member.first }} {{ member.last }} for good?')">Delete</button></div>
-</form>
+{% if member %}
+<div class="card narrow">
+  <div class="cardhead"><div><h2>Sign-in</h2><div class="sub">How {{ member.first }} signs in to Watch Desk on a phone or computer.</div></div>
+    {% if login %}{% if not login.active %}<span class="badge bad">Blocked</span>{% elif login.must_change_pw %}<span class="badge warn">Temp password</span>{% else %}<span class="badge ok">Active</span>{% endif %}{% endif %}</div>
+  {% if login %}
+  <div class="cardbody">
+    <dl class="facts">
+      <dt>Username</dt><dd class="mono">{{ login.username }}</dd>
+      <dt>Role</dt><dd>{% if can_logins and login.id != user.id %}
+        <form method="post" action="{{ url_for('manage.users') }}" style="display:inline">{{ ui.csrf() }}<input type="hidden" name="uid" value="{{ login.id }}"><input type="hidden" name="action" value="role"><input type="hidden" name="next" value="{{ request.path }}">
+          <select name="role" onchange="this.form.submit()" style="width:auto" aria-label="Role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == login.role }}>{{ r|capitalize }}</option>{% endfor %}</select></form>
+          <span class="hint" style="display:block;margin-top:4px">Viewer: sees staffing · Member: clocks self in and out · Officer: clocks anyone, units, crews, members · Admin: everything</span>
+        {% else %}{{ login.role|capitalize }}{% endif %}</dd>
+      <dt>Last sign-in</dt><dd>{{ login.last_login[:16] ~ ' UTC' if login.last_login else 'Never' }}</dd>
+    </dl>
+  </div>
+  {% if can_logins and login.id != user.id %}
+  <form method="post" action="{{ url_for('manage.users') }}" class="cardfoot">
+    {{ ui.csrf() }}<input type="hidden" name="uid" value="{{ login.id }}"><input type="hidden" name="next" value="{{ request.path }}">
+    {% if login.active %}<button class="ghost" name="action" value="disable" type="submit" style="margin-right:auto">Block sign-in</button>
+    {% else %}<button class="ghost" name="action" value="enable" type="submit" style="margin-right:auto">Unblock sign-in</button>{% endif %}
+    <button type="submit" formaction="{{ url_for('manage.user_slip', uid=login.id) }}" formtarget="_blank">Reset password and print slip</button>
+  </form>
+  {% endif %}
+  {% elif can_logins %}
+  <form method="post" action="{{ url_for('manage.member_login_create', mid=member.id) }}">
+    {{ ui.csrf() }}
+    <div class="cardbody fields">
+      <div class="field"><label for="lu">Username</label><input id="lu" name="username" class="mono" value="{{ suggest.username }}" required autocapitalize="off"><span class="hint">Their LOSAP number by default</span></div>
+      <div class="field"><label for="lr">Role</label><select id="lr" name="role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == suggest.role }}>{{ r|capitalize }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="cardfoot"><span class="left">Gets a temporary password on a printable slip.</span><button class="primary" type="submit">Create login</button></div>
+  </form>
+  {% else %}
+  <div class="cardbody"><span class="muted">No login. An admin can create one.</span></div>
+  {% endif %}
+</div>
+
+{% if can_logins %}
+<div class="card narrow danger-zone">
+  {% if login and login.id != user.id %}
+  <form method="post" action="{{ url_for('manage.users') }}" class="cardhead">
+    {{ ui.csrf() }}<input type="hidden" name="uid" value="{{ login.id }}"><input type="hidden" name="next" value="{{ request.path }}">
+    <div><h2>Delete login</h2><div class="sub">{{ member.first }} can't sign in anymore. The member record and history stay.</div></div>
+    <button class="danger" name="action" value="delete" type="submit" onclick="return confirm('Delete {{ member.first }}\'s login?')">Delete login</button>
+  </form>
+  {% endif %}
+  <form method="post" class="cardhead" style="{{ 'border-top:1px solid var(--line)' if login and login.id != user.id }}">
+    {{ ui.csrf() }}
+    <div><h2>Delete member</h2><div class="sub">Removes {{ member.first }} for good: fobs, driver quals{{ ' and login' if login and login.id != user.id }}. To keep their history, untick Active instead.</div></div>
+    <button class="danger" type="submit" name="action" value="delete" formnovalidate onclick="return confirm('Delete {{ member.first }} {{ member.last }} for good?')">Delete member</button>
+  </form>
+</div>
+{% endif %}
 {% endif %}
 {% endblock %}

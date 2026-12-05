@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Import roster{% endblock %}
 {% block body %}
-{{ ui.head('Import roster', 'Add or update members from a spreadsheet. People are matched by LOSAP number; running it again updates them. Nobody is deleted.') }}
+{{ ui.head('Import roster', 'Add or update members from a spreadsheet. People are matched by LOSAP number; running it again updates them. Nobody is deleted.', back=url_for('manage.members'), back_label='Members') }}
 <form method="post" enctype="multipart/form-data" class="card">
   {{ ui.csrf() }}
   <div class="cardhead"><div><h2>Spreadsheet</h2><div class="sub">Columns in order: last name, first name, LOSAP, key fob, FF, Driver, EMT, Officer (1 = yes). One row per fob.</div></div></div>

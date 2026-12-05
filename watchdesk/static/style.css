@@ -76,16 +76,16 @@ h3 { font-size: 14px; font-weight: 700; margin: 24px 0 8px; }
 
 /* ---------- cards ---------- */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 20px; }
-.card > .cardhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
-.card > .cardhead .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
-.card > .cardbody { padding: 20px; }
-.card > .cardbody.flush { padding: 0; }
-.card > .cardfoot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 20px;
+.card > .cardhead, .card > form > .cardhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.card .cardhead .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.card > .cardbody, .card > form > .cardbody { padding: 20px; }
+.card > .cardbody.flush, .card > form > .cardbody.flush { padding: 0; }
+.card > .cardfoot, .card > form > .cardfoot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 20px;
   border-top: 1px solid var(--line); background: rgba(255,255,255,.015); border-radius: 0 0 var(--r) var(--r); }
-.card > .cardfoot .left { margin-right: auto; color: var(--muted); font-size: 13px; }
+.card .cardfoot .left { margin-right: auto; color: var(--muted); font-size: 13px; }
 .card.narrow { max-width: 720px; }
 .card.danger-zone { border-color: #5a2326; }
-.card.danger-zone > .cardhead h2 { color: var(--red); }
+.card.danger-zone .cardhead h2 { color: var(--red); }
 .empty { padding: 28px 20px; color: var(--muted); text-align: center; }
 .callout { padding: 12px 16px; border-radius: var(--r); background: var(--surface2); color: var(--text2); margin-bottom: 20px; border-left: 3px solid var(--blue); }
 .callout.warn { border-left-color: var(--yellow); }
@@ -257,7 +257,8 @@ form.inline { display: inline; margin: 0; }
   .tabbar a svg { width: 22px; height: 22px; }
   .tabbar a.on { color: var(--text); }
   .pagehead h1 { font-size: 21px; }
-  .card > .cardhead, .card > .cardbody, .card > .cardfoot { padding-left: 16px; padding-right: 16px; }
+  .card .cardhead, .card .cardbody, .card .cardfoot { padding-left: 16px; padding-right: 16px; }
+  .card .cardbody.flush { padding: 0; }
   #toast { bottom: 84px; }
   /* tables -> stacked cards */
   table.rt thead { display: none; }
@@ -280,3 +281,4 @@ form.inline { display: inline; margin: 0; }
   .facts dd { margin-bottom: 8px; }
 }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+table.clickable tbody tr { cursor: pointer; }
