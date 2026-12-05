@@ -411,9 +411,32 @@ def test_cad_email_dispatch_then_active911(client, monkeypatch):
         assert get_db().execute("SELECT nr_at FROM calls WHERE id = ?", (r["call_id"],)).fetchone()["nr_at"]
     page = client.get("/parity").get_data(as_text=True)
     assert "WD got it" in page and "NR posted" in page and "Active911 +" in page
-    # Other companies' units like GE441 don't count as ours
-    from watchdesk.calls import our_units_in
+    # G + our code is a ghost tone (our unit off duty in CAD, first due), not an alert; other companies' ghosts don't count
+    from watchdesk.calls import our_units_in, ghost_units_in
     assert our_units_in("GM535 E17 GE441 GE494 M60", ["E441", "S442"]) == []
+    assert ghost_units_in("GM535 E17 GE441 GE494 M60", ["E441", "S442"]) == ["E441"]
+
+
+def test_ghost_tone(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    client.post("/api/in/roster", json={"roster": [{"id": "K1"}, {"id": "K3"}, {"id": "K4"}, {"id": "K5"}]}, headers=H)
+    a911 = {"alert": {"id": 9911, "normalized_message": {"description": "SFLRESDR - STRUC FIRE MULTI FAM - RESCUE",
+            "units": "BC62 GE391 GS442 E10 EMS1", "address": "1 MISTY WOOD CIR"}}}
+    r = client.post("/api/in/active911", json=a911, headers=H).get_json()
+    assert r["new"] and r["posted"].startswith("👻 Ghost tone · S442 first due (off duty in CAD)")
+    with client.application.app_context():
+        from watchdesk.db import get_db
+        c = get_db().execute("SELECT our_units, ghost_units FROM calls WHERE id = ?", (r["call_id"],)).fetchone()
+        assert c["our_units"] == "[]" and c["ghost_units"] == '["S442"]'   # no response check for a ghost
+    assert "👻 S442" in client.get("/calls").get_data(as_text=True)
+    # The crew takes it anyway: radio hears S442 enroute -> it's on the ghost call
+    with client.application.app_context():
+        from watchdesk import crews
+        crews.start("S442", None, "radio")
+        run = get_db().execute("SELECT call_id FROM unit_runs WHERE unit = 'S442' AND ended_at IS NULL").fetchone()
+        assert run["call_id"] == r["call_id"]
 
 
 def test_second_call_uses_people_left(client, monkeypatch):

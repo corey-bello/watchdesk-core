@@ -24,6 +24,7 @@ MIGRATIONS = [
     "schema_v10.sql",  # v10: Node-RED verdict per call (parity)
     "schema_v11.sql",  # v11: unit runs (no assumed crews)
     "schema_v12.sql",  # v12: call timing (source arrival times, Node-RED post time)
+    "schema_v13.sql",  # v13: ghost pages (G + our unit code)
 ]
 
 

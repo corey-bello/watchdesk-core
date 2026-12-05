@@ -229,14 +229,15 @@ STATE_WAIT = {
 }
 
 
-def dispatch_check(db, call_row_like, alerted, short_name, exclude_call_id=None):
+def dispatch_check(db, call_row_like, alerted, short_name, exclude_call_id=None, ignore_duty=False):
     """Message 1. Returns (check dict, text). Direct = some option can be staffed on top of
-    everything already committed. Never names a unit."""
+    everything already committed. Never names a unit. ignore_duty: ghost tones (off duty in CAD,
+    the question is whether it could be put in service)."""
     snap = snapshot(db, exclude_call_id=exclude_call_id)
     cat, _ = categories.match(call_row_like["code"])
     duty = snap["duty"]
     options, results = [], []
-    for u, size, why in categories.plan(cat, alerted, [replace(x, in_service=x.in_service and c in snap["home"])
+    for u, size, why in categories.plan(cat, alerted, [replace(x, in_service=(x.in_service or ignore_duty) and c in snap["home"])
                                                         for c, x in duty.items()]):
         if u.code not in snap["home"]:
             results.append({"unit": u.code, "state": "out", "why": why})
@@ -278,6 +279,11 @@ def match_call(db, unit):
             continue
         if unit in [u.code for u, _n in _call_plan(db, c, {k: replace(v, in_service=True) for k, v in duty.items()})]:
             return c
+    ghost = db.execute("SELECT * FROM calls WHERE received_at > datetime('now', '-60 minutes') AND ghost_units LIKE ? "
+                       "AND id NOT IN (SELECT call_id FROM unit_runs WHERE call_id IS NOT NULL) ORDER BY id DESC LIMIT 1",
+                       (f'%"{unit}"%',)).fetchone()
+    if ghost is not None:
+        return ghost   # ghost toned (off duty in CAD) and the crew took it anyway
     return db.execute("SELECT * FROM calls WHERE received_at > datetime('now', '-60 minutes') AND our_units LIKE ? "
                       "ORDER BY id DESC LIMIT 1", (f'%"{unit}"%',)).fetchone()
 

@@ -86,6 +86,17 @@ def our_units_in(units_raw, codes):
     return found
 
 
+def ghost_units_in(units_raw, codes):
+    """Ghost tones: "G" + one of our exact codes ("GS442") means that unit is off duty in CAD but
+    this is its first-due call. Other companies' ghosts (GE494) don't match."""
+    found = []
+    for token in re.split(r"[\s,/;]+", str(units_raw or "")):
+        t = token.strip().upper()
+        if len(t) > 1 and t[0] == "G" and t[1:] in codes and t[1:] not in found:
+            found.append(t[1:])
+    return found
+
+
 def dispatch_check(alerted, units=None, people=None, short_name="Station", category=None, code=""):
     """Message 1 (see crews.dispatch_check): "Hereford's Direct" / "Hereford's received · waiting on …"."""
     from . import crews
@@ -117,30 +128,42 @@ def handle(body, source="active911"):
             db.commit()
             return row["id"], False, row["check_text"]
 
-    alerted = our_units_in(a["units_raw"], [u.code for u in repo.units(raw=True)])
+    codes = [u.code for u in repo.units(raw=True)]
+    alerted = our_units_in(a["units_raw"], codes)
+    ghosts = [g for g in ghost_units_in(a["units_raw"], codes) if g not in alerted]
     station = db.execute("SELECT name, short_name FROM station WHERE id = 1").fetchone()
     short = (station["name"].split()[0] if station and station["name"] else "Station")
     from . import categories, crews
     category, _how = categories.match(a["code"])
+    where = " · ".join(x for x in (a["box"] and f"Box {a['box']}", a["description"], a["address"]) if x)
     if alerted:
         check, text = crews.dispatch_check(db, {"code": a["code"]}, alerted, short)
-        where = " · ".join(x for x in (a["box"] and f"Box {a['box']}", a["description"], a["address"]) if x)
+        if ghosts:
+            text += " · 👻 " + ", ".join(ghosts) + " ghost toned"
+        text = f"{text}\n{where}"
+    elif ghosts:
+        # First due but off duty in CAD: could the people in station put it in service and take it?
+        check, _t = crews.dispatch_check(db, {"code": a["code"]}, ghosts, short, ignore_duty=True)
+        check["ghost"] = ghosts
+        g = ", ".join(ghosts)
+        text = (f"👻 Ghost tone · {g} first due (off duty in CAD) · "
+                + ("we can staff it" if check["direct"] else f"can't staff it · {crews.left_in_station(crews.snapshot(db))} in station"))
         text = f"{text}\n{where}"
     else:
         check, text = {"direct": None, "results": []}, ""
 
     cid = db.execute(
         "INSERT INTO calls (a911_id, dispatched, code, description, box, address, city, lat, lon, "
-        "units_raw, our_units, check_text, check_json, raw, category_id, cad, source, received_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "units_raw, our_units, check_text, check_json, raw, category_id, cad, source, received_at, ghost_units) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (a["a911_id"] or None, a["dispatched"], a["code"], a["description"], a["box"], a["address"],
          a["city"], a["lat"], a["lon"], a["units_raw"], json.dumps(alerted), text,
          json.dumps(check), json.dumps(body)[:200000],
-         category["id"] if category is not None else None, a["cad"], source, now)).lastrowid
+         category["id"] if category is not None else None, a["cad"], source, now, json.dumps(ghosts))).lastrowid
     if at_col:
         db.execute(f"UPDATE calls SET {at_col} = ? WHERE id = ?", (now, cid))
     db.execute("INSERT INTO events (type, payload) VALUES ('call', ?)",
-               (json.dumps({"call_id": cid, "units": alerted, "direct": check.get("direct")}),))
+               (json.dumps({"call_id": cid, "units": alerted, "ghost": ghosts, "direct": check.get("direct")}),))
     if text:
         notify.send("dispatch", text)
     db.commit()

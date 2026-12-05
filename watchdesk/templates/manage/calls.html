@@ -30,7 +30,7 @@
     <td class="mono">{{ c.box or '' }}</td>
     <td><b>{{ c.code }}</b><div class="muted small">{{ c.description[:60] }}</div></td>
     <td>{{ c.address }}<div class="muted small">{{ c.city }}</div></td>
-    <td class="mono">{{ loads(c.our_units)|join(', ') or '—' }}</td>
+    <td class="mono">{{ loads(c.our_units)|join(', ') or ('' if loads(c.ghost_units) else '—') }}{% if loads(c.ghost_units) %}<div class="muted small">👻 {{ loads(c.ghost_units)|join(', ') }}</div>{% endif %}</td>
     <td class="mono">{% set rs = responded.get(c.id, []) %}{% set went = rs|selectattr(1, 'in', ['responded', 'cancelled_enroute'])|list %}
       {% if not rs %}<span class="muted">—</span>
       {% elif went %}{% for u, o in rs %}{% if o == 'responded' %}<b>{{ u }}</b>{% elif o == 'cancelled_enroute' %}<b>{{ u }}</b> <span class="muted small">cxl enroute</span>{% else %}<span class="muted small">{{ u }} cxl</span>{% endif %}{{ ' ' }}{% endfor %}
