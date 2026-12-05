@@ -13,7 +13,7 @@
       <div><b>Watch Desk</b><span>Timeclock emails and the clock buttons decide. Node-RED's list is only compared.</span></div></label>
   </div>
   <div class="cardbody" style="padding-top:0"><dl class="facts">
-    <dt>Last timeclock email</dt><dd>{% if roster.timeclock %}{{ roster.timeclock.local_time or roster.timeclock.at }} · fob <span class="mono">{{ roster.timeclock.fob }}</span> · {{ roster.timeclock.direction|upper }}{% else %}<span class="muted">None yet. Turn on Gmail.</span>{% endif %}</dd>
+    <dt>Last timeclock email</dt><dd>{% if roster.timeclock %}{{ roster.timeclock.local_time or roster.timeclock.at }} · fob <span class="mono">{{ roster.timeclock.fob }}</span> · {{ roster.timeclock.direction|upper }}{% else %}<span class="muted">{{ 'None since Gmail connected. The next badge swipe shows here.' if gmail.enabled else 'None yet. Turn on Gmail.' }}</span>{% endif %}</dd>
     {% if roster.diff %}<dt>Compared</dt><dd>
       {% if not roster.diff.only_node_red and not roster.diff.only_watch_desk %}{{ ui.status('ok', 'Same people on duty in both') }}
       {% else %}
