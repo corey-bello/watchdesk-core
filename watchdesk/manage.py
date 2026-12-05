@@ -315,7 +315,9 @@ def _members_ctx(rows, show, temp=None):
     logins = {u["member_id"]: u for u in db.execute("SELECT * FROM users WHERE member_id IS NOT NULL")}
     orphans = db.execute("SELECT * FROM users WHERE member_id IS NULL ORDER BY username").fetchall()
     all_members = db.execute("SELECT id, first, last FROM members WHERE active = 1 ORDER BY last, first").fetchall()
+    from . import accounts
     return dict(rows=rows, units=repo.units(), quals=repo.quals_by_member(), ranks=repo.ranks_by_id(), fobs=fobs,
+                requests=accounts.pending() if role_at_least("admin") else [],
                 show=show, display_name=repo.display_name, logins=logins, orphans=orphans, roles=ROLES,
                 all_members=all_members, temp=temp, can_logins=role_at_least("admin"))
 
@@ -365,16 +367,17 @@ def member_edit(mid=None):
         if not error:
             vals = (first, last, losap, rank_id, _flag("is_ff"), _flag("is_emt"),
                     f.get("groupme_user_id", "").strip() or None,
+                    f.get("email", "").strip() or None,
                     _flag("active") if mid else 1, f.get("notes", "").strip())
             if mid:
                 db.execute(
                     "UPDATE members SET first=?, last=?, losap=?, rank_id=?, is_ff=?, is_emt=?, "
-                    "groupme_user_id=?, active=?, notes=? WHERE id=?", vals + (mid,))
+                    "groupme_user_id=?, email=?, active=?, notes=? WHERE id=?", vals + (mid,))
                 action = "member_updated"
             else:
                 mid = db.execute(
                     "INSERT INTO members (first, last, losap, rank_id, is_ff, is_emt, "
-                    "groupme_user_id, active, notes) VALUES (?,?,?,?,?,?,?,?,?)", vals).lastrowid
+                    "groupme_user_id, email, active, notes) VALUES (?,?,?,?,?,?,?,?,?,?)", vals).lastrowid
                 action = "member_added"
             db.execute("DELETE FROM fobs WHERE member_id = ?", (mid,))
             for fob in fob_list:
@@ -673,8 +676,8 @@ def _no_login_members(db):
             continue
         losap = (m["losap"] or "").strip()
         officer = bool(m["rank_id"] in ranks and ranks[m["rank_id"]]["is_officer"])
-        row = {"id": m["id"], "name": repo.display_name(m, ranks), "losap": losap,
-               "role": "officer" if officer else "member"}
+        row = {"id": m["id"], "name": repo.display_name(m, ranks), "losap": losap, "first": m["first"],
+               "email": (m["email"] or "").strip(), "role": "officer" if officer else "member"}
         if not losap:
             skipped.append({**row, "why": "no LOSAP number"})
         elif losap.lower() in taken:
@@ -693,20 +696,76 @@ def users_bulk():
     ready, skipped = _no_login_members(db)
     if request.method == "POST":
         picked = {int(x) for x in request.form.getlist("member_id")}
-        made = []
+        made, emailed, failed = [], 0, []
+        by_email = request.form.get("delivery") == "email"
+        from . import accounts
         for m in ready:
             if m["id"] not in picked:
+                continue
+            if by_email and m.get("email"):
+                uid = db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) VALUES (?,?,?,?,0)",
+                                 (m["losap"], generate_password_hash(secrets.token_urlsafe(24)), m["role"], m["id"])).lastrowid
+                db.commit()
+                ok, detail = accounts.send_link(db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone(),
+                                                m["email"], m["first"])
+                emailed += ok
+                if not ok:
+                    failed.append(f"{m['name']} ({detail})")
                 continue
             pw = temp_password()
             db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) VALUES (?,?,?,?,1)",
                        (m["losap"], generate_password_hash(pw), m["role"], m["id"]))
             made.append({**m, "password": pw})
-        audit(actor(), "users_bulk_created", f"{len(made)} logins")
+        audit(actor(), "users_bulk_created", f"{len(made) + emailed + len(failed)} logins ({emailed} emailed)")
         db.commit()
+        if by_email:
+            flash(f"Emailed {emailed} sign-in link{'' if emailed == 1 else 's'}."
+                  + (f" Failed: {'; '.join(failed)}." if failed else "")
+                  + (f" {len(made)} without an email address get a printed slip." if made else ""))
+            if not made:
+                return redirect(url_for("manage.members"))
         url = get_setting("public_url", "") or request.host_url.rstrip("/")
         return render_template("manage/user_slips.html", made=made, url=url, qr=_qr_svg(url + "/login"),
                                back=url_for("manage.members"))
-    return render_template("manage/users_bulk.html", ready=ready, skipped=skipped)
+    from . import mailer
+    return render_template("manage/users_bulk.html", ready=ready, skipped=skipped, can_email=mailer.ready()[0],
+                           with_email=sum(1 for m in ready if m["email"]))
+
+
+@bp.route("/manage/members/<int:mid>/email-link", methods=["POST"])
+@login_required("admin")
+def member_email_link(mid):
+    """Email this member a one-time link to set their password, plus phone setup steps."""
+    from . import accounts
+    db = get_db()
+    m = db.execute("SELECT * FROM members WHERE id = ?", (mid,)).fetchone()
+    u = db.execute("SELECT * FROM users WHERE member_id = ?", (mid,)).fetchone()
+    if not m or not u:
+        abort(404)
+    if not m["email"]:
+        flash(f"Add {m['first']}'s email address first.")
+    else:
+        ok, detail = accounts.send_link(u, m["email"], m["first"], "welcome")
+        flash(f"Sign-in email {detail.lower()}." if ok else detail)
+    return redirect(url_for("manage.member_edit", mid=mid))
+
+
+@bp.route("/manage/members/requests/<int:rid>", methods=["POST"])
+@login_required("admin")
+def signup_decide(rid):
+    from . import accounts
+    db = get_db()
+    r = db.execute("SELECT member_id FROM signup_requests WHERE id = ?", (rid,)).fetchone()
+    if request.form.get("action") == "approve":
+        was_on_roster = bool(r and r["member_id"])
+        flash(accounts.approve(rid))
+        if r and not was_on_roster:   # new member: fill in certs, quals and fobs next
+            new = db.execute("SELECT member_id FROM signup_requests WHERE id = ?", (rid,)).fetchone()
+            flash("New member added. Fill in their certifications, driver quals and fobs.")
+            return redirect(url_for("manage.member_edit", mid=new["member_id"]))
+    else:
+        flash(accounts.decline(rid))
+    return redirect(url_for("manage.members"))
 
 
 @bp.route("/manage/members/<int:mid>/login", methods=["POST"])
@@ -727,6 +786,18 @@ def member_login_create(mid):
         return redirect(url_for("manage.member_edit", mid=mid))
     if db.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (username,)).fetchone():
         flash(f"The username {username} is already taken.")
+        return redirect(url_for("manage.member_edit", mid=mid))
+    if request.form.get("delivery") == "email":
+        if not m["email"]:
+            flash(f"Add {m['first']}'s email address first (Details), or print a slip instead.")
+            return redirect(url_for("manage.member_edit", mid=mid))
+        uid = db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) VALUES (?,?,?,?,0)",
+                         (username, generate_password_hash(secrets.token_urlsafe(24)), role, mid)).lastrowid
+        audit(actor(), "user_added", f"{username} ({role}) for {m['first']} {m['last']}")
+        db.commit()
+        from . import accounts
+        ok, detail = accounts.send_link(db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone(), m["email"], m["first"])
+        flash(f"Login created. Sign-in email {detail.lower()}." if ok else f"Login created, but the email failed: {detail}")
         return redirect(url_for("manage.member_edit", mid=mid))
     pw = temp_password()
     db.execute("INSERT INTO users (username, password_hash, role, member_id, must_change_pw) VALUES (?,?,?,?,1)",
@@ -1012,7 +1083,8 @@ def _setup_ctx():
         "watchdog": {"url": g("watchdog_url"),
                      "last": {"ts": wl["ts"], "text": json.loads(wl["payload"]).get("text", "")} if wl else None},
         "a911": {"last": a911["t"], "n": a911["n"], "cad_last": cad["t"], "cad_n": cad["n"]},
-        "phone": {"public_url": url, "qr": _qr_svg(url + "/me/notifications") if url else "", "devices": d["n"], "users": d["u"]},
+        "phone": {"public_url": url, "qr": _qr_svg(url + "/me/notifications") if url else "",
+                  "signup_qr": _qr_svg(url + "/signup") if url else "", "devices": d["n"], "users": d["u"]},
         "input_keys": [t for t in tokens if t["scope"] != "kiosk"],
         "kiosk_keys": [t for t in tokens if t["scope"] == "kiosk"],
         "roster": {"mode": clock_mod.mode(), "timeclock": json.loads(g("timeclock_last") or "null"),

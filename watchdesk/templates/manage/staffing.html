@@ -4,11 +4,7 @@
   <span>{{ s.band.text }}</span>
   <small>{{ s.in_station }} in station · {{ s.drivers }} driver{{ '' if s.drivers == 1 else 's' }}</small>
 </div>
-<div class="strip">
-  {% for u in s.strip %}
-  <div><b>{{ u.unit }}</b><span class="s-{{ u.state }}">{{ u.label }}</span>{% if u.primary %} <span class="badge info">Primary</span>{% endif %}</div>
-  {% endfor %}
-</div>
+{{ ui.unit_tiles(s.strip) }}
 {% endmacro %}
 {% block title %}On duty{% endblock %}
 {% block body %}

@@ -1,7 +1,7 @@
 """Roster import from a CSV (a published Google Sheet link or an uploaded file).
 
 Expected columns, in this order, with a header row:
-  last name, first name, LOSAP, key fob code, FF (1/0), Driver (1/0), EMT (1/0), Officer (1/0)
+  last name, first name, LOSAP, key fob code, FF (1/0), Driver (1/0), EMT (1/0), Officer (1/0), Email (optional)
 
 One row per key fob: a member with two fobs appears on two rows with the same
 LOSAP. Members are matched by LOSAP, so running the import again updates
@@ -26,8 +26,10 @@ def parse(text):
     """Returns (members, problems). members: list of dicts keyed by LOSAP."""
     rows = list(csv.reader(io.StringIO(text)))
     members, problems = {}, []
+    header = [h.strip().lower() for h in (rows[0] if rows else [])]
+    email_col = header.index("email") if "email" in header else 8
     for n, cols in enumerate(rows[1:], start=2):
-        cols = [c.strip() for c in cols] + [""] * 8
+        cols = [c.strip() for c in cols] + [""] * 9
         last, first, losap, fob = cols[0], cols[1], cols[2], cols[3]
         if not any(cols[:4]):
             continue
@@ -45,6 +47,7 @@ def parse(text):
                 "losap": losap, "first": first, "last": last, "fobs": [],
                 "is_ff": flag(cols[4]), "is_driver": flag(cols[5]),
                 "is_emt": flag(cols[6]), "is_officer": flag(cols[7]),
+                "email": cols[email_col] if email_col < len(cols) and "@" in cols[email_col] else "",
             }
         if fob and fob not in m["fobs"]:
             m["fobs"].append(fob)
@@ -60,14 +63,14 @@ def apply(db, members, driver_units, actor):
         if row:
             mid = row["id"]
             db.execute(
-                "UPDATE members SET first = ?, last = ?, is_ff = ?, is_emt = ? WHERE id = ?",
-                (m["first"], m["last"], int(m["is_ff"]), int(m["is_emt"]), mid),
+                "UPDATE members SET first = ?, last = ?, is_ff = ?, is_emt = ?, email = COALESCE(NULLIF(?, ''), email) WHERE id = ?",
+                (m["first"], m["last"], int(m["is_ff"]), int(m["is_emt"]), m.get("email", ""), mid),
             )
             updated += 1
         else:
             mid = db.execute(
-                "INSERT INTO members (losap, first, last, is_ff, is_emt) VALUES (?, ?, ?, ?, ?)",
-                (m["losap"], m["first"], m["last"], int(m["is_ff"]), int(m["is_emt"])),
+                "INSERT INTO members (losap, first, last, is_ff, is_emt, email) VALUES (?, ?, ?, ?, ?, ?)",
+                (m["losap"], m["first"], m["last"], int(m["is_ff"]), int(m["is_emt"]), m.get("email") or None),
             ).lastrowid
             added += 1
         for fob in m["fobs"]:

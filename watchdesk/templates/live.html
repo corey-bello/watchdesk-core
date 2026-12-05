@@ -39,19 +39,36 @@ html,body{margin:0;height:100%;background:var(--ground);color:var(--text);font-f
 .radio.r-down{color:#fff;background:#5a1518}.radio.r-quiet{color:#000;background:var(--yellow)}.radio.r-quiet i{background:#000!important}
 .rwarn{margin-top:12px;padding:10px 14px;border-radius:6px;font-size:17px;font-weight:600}
 .rwarn.r-down{background:#3a1416;color:#ffb3b0}.rwarn.r-quiet{background:#3a3210;color:var(--yellow)}.rwarn.r-off{background:var(--surface2);color:var(--muted);font-weight:500;font-size:15px}
-.hdr a{color:var(--text2);font-size:13px;margin-left:16px}
+.hdr a.menu{color:#fff;font-size:13px;font-weight:600;margin-left:12px;text-decoration:none;background:rgba(255,255,255,.14);padding:6px 12px;border-radius:6px;white-space:nowrap}
+.hdr .name .first{display:none}
+.rlist{display:none;flex-direction:column}
+.rlist .rc{padding:10px 0;border-bottom:1px solid var(--surface2);display:flex;flex-direction:column;gap:3px}
+.rlist .rc:last-child{border-bottom:0}
+.rlist .l1{display:flex;gap:10px;align-items:baseline;min-width:0}
+.rlist .t{font-family:var(--mono);font-size:13px;color:var(--muted);flex:none}
+.rlist .d{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rlist .l2{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted);padding-left:0}
 .band{padding:20px 32px;display:flex;align-items:center;justify-content:space-between;color:#000;gap:16px;flex-wrap:wrap}
 .band .word{font-size:20px;font-weight:800;letter-spacing:.08em;margin-right:22px}
 .band .text{font-size:46px;font-weight:800;line-height:1.05}
 .band .meta{font-size:20px;font-weight:600}
 .band.red{background:var(--red)} .band.yellow{background:var(--yellow)} .band.green{background:var(--green)} .band.blue{background:var(--blue)}
-.strip{display:flex;gap:34px;padding:18px 32px;border-bottom:2px solid var(--surface2);flex-wrap:wrap}
-.unit{all:unset;display:flex;flex-direction:column;gap:2px}
+/* Unit tiles: one equal grid (8 across on the TV, 4 on a phone). Seat dots: ● filled, ○ empty, square = driver. */
+.strip{display:grid;grid-template-columns:repeat(var(--units,8),minmax(0,1fr));gap:10px;padding:16px 32px;border-bottom:2px solid var(--surface2)}
+.unit{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;min-width:0;background:var(--surface);border-radius:8px;
+  padding:11px 13px;border-top:3px solid var(--faint)}
 button.unit{cursor:pointer}
-.unit .code{font-family:var(--mono);font-size:22px;font-weight:700;display:flex;align-items:center;gap:8px}
-.unit .st{font-size:14px;color:var(--muted)}
-.tag{font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 6px;border-radius:3px;font-family:Inter,sans-serif}
-.tag.on{background:#fff;color:#000} .tag.off{border:1px solid var(--divider);color:var(--muted)}
+.unit .code{font-family:var(--mono);font-size:22px;font-weight:700;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.unit .st{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unit.s-staffed{border-top-color:var(--green);color:var(--green)} .unit.s-needs{border-top-color:var(--yellow);color:var(--yellow)}
+.unit.s-alerted{border-top-color:var(--pink)} .unit.s-enroute{border-top-color:var(--violet)} .unit.s-on_scene{border-top-color:var(--cyan)}
+.unit.s-off{opacity:.45;color:var(--muted)}
+.unit .code{color:var(--text)}
+.seats{display:flex;gap:5px;flex-wrap:wrap}
+.seats i{width:11px;height:11px;border-radius:50%;border:2px solid currentColor;box-sizing:border-box;display:block}
+.seats i.drv{border-radius:2px}
+.seats i.f{background:currentColor}
+.tag{font-size:10px;font-weight:800;letter-spacing:.06em;padding:2px 5px;border-radius:3px;font-family:Inter,sans-serif;border:1px solid var(--divider);color:var(--muted)}
 .dim .code,.dim .st{color:var(--faint)}
 .w-alerted{color:var(--pink)!important;font-weight:800} .w-enroute{color:var(--violet)!important;font-weight:800} .w-on_scene{color:var(--cyan)!important;font-weight:800}
 .w-needs{color:var(--yellow)!important}
@@ -117,7 +134,11 @@ dialog .btns{display:flex;flex-direction:column;gap:8px;margin-top:12px}
   .hdr{padding:12px 16px} .hdr .clock b{font-size:22px} .hdr .clock span{display:none}
   .radio.r-ok em{display:none} .radio{padding:6px 8px;font-size:13px}
   .band{padding:14px 16px} .band .text{font-size:26px} .band .word{display:none} .band .meta{font-size:14px}
-  .strip{padding:12px 16px;gap:16px 22px} .unit .code{font-size:17px} .unit .st{font-size:12px}
+  .strip{--units:4!important;padding:12px 16px;gap:8px} .unit{padding:9px 10px;gap:6px} .unit .code{font-size:16px} .unit .st{font-size:11px}
+  .seats{gap:4px} .seats i{width:9px;height:9px}
+  .hdr .name .full{display:none} .hdr .name .first{display:inline} .hdr .name{font-size:16px} .hdr{gap:10px} .hdr .brand{gap:10px}
+  .badge{width:34px;height:34px;font-size:13px} .hdr a.menu{margin-left:6px;padding:6px 10px}
+  .recent{display:none} .rlist{display:flex}
   .main{grid-template-columns:1fr;padding:16px;gap:20px}
   .col-calls{order:2;border-left:0;padding-left:0;border-top:2px solid var(--divider);padding-top:16px}
   .recent{grid-template-columns:52px minmax(0,1fr) 92px;font-size:15px}
@@ -163,10 +184,10 @@ function header(){
   const st = data.station, now = Date.now()/1000 - offset/1000;
   const badge = (st.short.match(/\d+/)||[''])[0] || st.name.slice(0,2);
   return `<div class="hdr"><div class="brand"><div class="badge">${esc(badge)}</div>
-    <div class="name">${esc(st.name.toUpperCase())}${st.short ? ` <span>· ${esc(st.short)}</span>` : ''}</div></div>
+    <div class="name"><span class="full">${esc(st.name.toUpperCase())}${st.short ? ` <span>· ${esc(st.short)}</span>` : ''}</span><span class="first">${esc(st.name.split(' ')[0].toUpperCase())}</span></div></div>
     <div class="clock"><b id="clock">${fmtTime(now,{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</b>
     <span>${fmtTime(now,{weekday:'short',month:'short',day:'numeric'})}</span>
-    ${radioPill()}${KIOSK ? '' : '<a href="/staffing">Manage</a>'}</div></div>`;
+    ${radioPill()}${KIOSK ? '' : '<a class="menu" href="/staffing">Manage</a>'}</div></div>`;
 }
 
 function radioPill(){
@@ -186,16 +207,22 @@ function band(){
     <div class="meta">${data.in_station_count} in station · ${data.drivers} driver${data.drivers==1?'':'s'}${b.text.includes(' · ') ? ' · '+esc(b.text.split(' · ').slice(1).join(' · ')) : ''}</div></div>`;
 }
 
+const TILE_WORD = {needs_driver: 'No driver', needs_crew: 'Short crew', needs_driver_and_crew: 'Short', off_duty: 'Off duty'};
 function strip(){
-  return `<div class="strip">${data.strip.map(s => {
+  // One tile per unit. Words only when something needs attention; seat dots show how close each unit is.
+  return `<div class="strip" style="--units:${Math.min(data.strip.length, 8)}">${data.strip.map(s => {
     const out = ['alerted','enroute','on_scene'].includes(s.state);
-    const dim = s.state === 'off_duty' || s.state.startsWith('needs');
-    const cls = out ? 'w-'+s.state : (s.state.startsWith('needs') ? 'w-needs' : '');
-    const tag = s.duty_toggle ? `<span class="tag ${s.duty==='on_duty'?'on':'off'}">${s.duty==='on_duty'?'ON DUTY':s.duty==='oos'?'OOS':'OFF DUTY'}</span>` : '';
-    const inner = `<span class="code">${esc(s.unit)}${tag}</span><span class="st ${cls}">${esc(out ? STATUS_WORD[s.state] : s.label)}</span>`;
+    const off = s.state === 'off_duty';
+    const needs = s.state.startsWith('needs');
+    const cls = out ? 's-'+s.state : off ? 's-off' : needs ? 's-needs' : 's-staffed';
+    const tag = s.duty_toggle && s.duty !== 'on_duty' ? `<span class="tag">${s.duty==='oos'?'OOS':'OFF'}</span>` : '';
+    const dots = (s.seats||[]).length ? `<span class="seats" aria-hidden="true">${s.seats.map(d => `<i class="${d.kind==='driver'?'drv':''} ${d.filled?'f':''}"></i>`).join('')}</span>` : '';
+    const word = out ? `<span class="st w-${s.state}">${STATUS_WORD[s.state]}</span>` : (needs || off) ? `<span class="st">${esc(TILE_WORD[s.state] || s.label)}</span>` : '';
+    const inner = `<span class="code">${esc(s.unit)}${tag}</span>${dots}${word}`;
+    const title = `${s.unit}: ${out ? STATUS_WORD[s.state] : s.label}` + ((s.seats||[]).length ? ` · ${s.seats.filter(d=>d.filled).length} of ${s.seats.length} seats` : '');
     return s.duty_toggle && data.can_edit
-      ? `<button class="unit ${dim&&!out?'dim':''}" onclick="toggleDuty('${s.unit}','${s.duty}')">${inner}</button>`
-      : `<div class="unit ${dim&&!out?'dim':''}">${inner}</div>`;
+      ? `<button class="unit ${cls}" title="${esc(title)}" aria-label="${esc(title)}" onclick="toggleDuty('${s.unit}','${s.duty}')">${inner}</button>`
+      : `<div class="unit ${cls}" title="${esc(title)}" role="img" aria-label="${esc(title)}">${inner}</div>`;
   }).join('')}</div>`;
 }
 
@@ -215,8 +242,12 @@ function normal(){
   const rec = data.recent.map(c => `<span class="when"><small>${fmtTime(c.when,{month:'short',day:'numeric'})}</small>${fmtTime(c.when,{hour:'2-digit',minute:'2-digit'})}</span>
       <span class="mono box">${esc(c.box||'')}</span><span style="font-weight:600">${esc(c.description.split(' - ').slice(1).join(' - ') || c.code)}</span>
       <span class="addr" style="color:var(--text2)">${esc(c.address||'')}</span><span>${responded(c)}</span>`).join('');
+  const rlist = data.recent.map(c => `<div class="rc"><div class="l1"><span class="t">${fmtTime(c.when,{month:'short',day:'numeric'})} ${fmtTime(c.when,{hour:'2-digit',minute:'2-digit'})}</span>
+      <span class="d">${esc(c.description.split(' - ').slice(1).join(' - ') || c.code)}</span></div>
+      <div class="l2"><span>${esc(c.address||'')}</span><span>${responded(c)}</span></div></div>`).join('');
   return `<div class="main"><div class="col-calls"><div class="label">Recent calls</div>
       <div class="recent"><span class="h">When</span><span class="h box">Box</span><span class="h">Call</span><span class="h addr">Address</span><span class="h">Responded</span>${rec}</div>
+      <div class="rlist">${rlist}</div>
       <div class="stats"><span><b>${data.today.calls}</b> calls today</span><span><b>${data.today.direct}</b> direct</span></div></div>
     <div class="col-people">${clockBar()}${riding}<div class="label" style="margin-top:6px">${head}</div>
       <div class="people">${data.in_station.map(personRow).join('') || '<span class="r">Nobody</span>'}</div>

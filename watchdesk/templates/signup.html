@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Request access{% endblock %}
+{% block body %}
+<div class="narrowpage">
+  <div class="pagehead"><div><h1>Request access</h1><p class="lede">Watch Desk is {{ station_name }}'s staffing and call board. An officer approves each request, then you get an email to set your password.</p></div></div>
+  {% if done == 'sent' %}
+    <div class="card"><div class="cardbody"><h2>Request sent</h2><p class="muted" style="margin-bottom:0">You'll get an email at <b>{{ form.email }}</b> once it's approved. Check spam if it doesn't show up.</p></div></div>
+  {% elif done == 'existing' %}
+    <div class="card"><div class="cardbody"><h2>You already have a login</h2><p class="muted">Your username is usually your LOSAP number.</p>
+      <a class="btn" href="{{ url_for('auth.login') }}">Sign in</a> <a class="btn ghost" href="{{ url_for('accounts.forgot') }}">Forgot password</a></div></div>
+  {% elif done == 'pending' %}
+    <div class="card"><div class="cardbody"><h2>Already requested</h2><p class="muted" style="margin-bottom:0">There's a request waiting for that email address. You'll get an email when it's approved.</p></div></div>
+  {% else %}
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  <form method="post" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <div class="cardbody" style="display:flex;flex-direction:column;gap:16px">
+      <div class="field"><label for="s1">First name</label><input id="s1" name="first" value="{{ form.first }}" autocomplete="given-name" required></div>
+      <div class="field"><label for="s2">Last name</label><input id="s2" name="last" value="{{ form.last }}" autocomplete="family-name" required></div>
+      <div class="field"><label for="s3">LOSAP number</label><input id="s3" name="losap" value="{{ form.losap }}" inputmode="numeric"><span class="hint">Leave blank if you're new and don't have one yet</span></div>
+      <div class="field"><label for="s4">Email</label><input id="s4" name="email" type="email" value="{{ form.email }}" autocomplete="email" autocapitalize="off" required></div>
+    </div>
+    <div class="cardfoot"><button class="primary" type="submit" style="width:100%">Send request</button></div>
+  </form>
+  <p class="small muted" style="text-align:center">Already have a login? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+  {% endif %}
+</div>
+{% endblock %}

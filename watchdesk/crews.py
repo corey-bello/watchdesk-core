@@ -28,7 +28,7 @@ from itertools import product
 
 from . import categories, notify
 from .db import audit, get_db, get_setting, set_setting
-from .staffing import Person, Seat, Unit, assign, unit_state, STATE_LABELS
+from .staffing import Person, Seat, Unit, assign, unit_state, STATE_LABELS, seat_dots
 
 RANK = {"officer": 5, "self": 4, "groupme": 3, "radio": 2, "standby": 2, "system": 1}
 PENDING_MIN_DEFAULT = 30      # a call with nothing enroute stops holding a crew after this
@@ -214,7 +214,9 @@ def strip(snap):
             state = "off_duty"
         else:
             state = unit_state(u, snap["leftover"])
-        rows.append({"unit": code, "state": state, "label": STATE_LABELS.get(state, state), "primary": u.primary})
+        rows.append({"unit": code, "state": state, "label": STATE_LABELS.get(state, state), "primary": u.primary,
+                     # seat dots: who's left in station (not out on a unit), this unit going alone
+                     "seats": seat_dots(u, snap["leftover"]) if state not in out.values() and u.in_service and code not in out else []})
     return rows
 
 

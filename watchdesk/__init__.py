@@ -14,7 +14,7 @@ from flask import Flask, g, redirect, request, session, url_for
 
 from . import db
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 
 
 def _secret_key(data_dir):
@@ -44,6 +44,15 @@ class FromTunnel:
                 environ["wsgi.url_scheme"] = "https"
             environ["watchdesk.tunnel"] = True
         return self.app(environ, start_response)
+
+
+def _nav_counts():
+    """Small count badges in the nav: signup requests waiting (admins only)."""
+    from .auth import role_at_least
+    if not role_at_least("admin"):
+        return {}
+    n = db.get_db().execute("SELECT COUNT(*) FROM signup_requests WHERE status = 'pending'").fetchone()[0]
+    return {"manage.members": n, "people": n} if n else {}
 
 
 def connection_dots():
@@ -97,6 +106,8 @@ def create_app(test_config=None):
     app.register_blueprint(api.bp)
     app.register_blueprint(history.bp)
     app.register_blueprint(phone.bp)
+    from . import accounts
+    app.register_blueprint(accounts.bp)
 
     @app.before_request
     def first_run_and_csrf():
@@ -133,6 +144,7 @@ def create_app(test_config=None):
             "station": station,
             "nav": n,
             "nav_dots": connection_dots() if n["current"] == "setup" else {},
+            "nav_counts": _nav_counts(),
             "user": g.get("user"),
             "csrf_token": auth.csrf_token,
             "role_at_least": auth.role_at_least,

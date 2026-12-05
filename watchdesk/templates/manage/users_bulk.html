@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Create logins{% endblock %}
 {% block body %}
-{{ ui.head('Create logins for members', 'One login per member. Username is their LOSAP number. Officers (by rank) get the officer role. The next page has printable slips with temporary passwords, shown only there.', back=url_for('manage.members'), back_label='Members') }}
+{{ ui.head('Create logins for members', 'One login per member. Username is their LOSAP number. Officers (by rank) get the officer role.', back=url_for('manage.members'), back_label='Members') }}
 {% if not ready %}<div class="card narrow"><div class="empty">Every active member with a LOSAP number already has a login.</div></div>{% else %}
 <form method="post" class="card narrow">
   {{ ui.csrf() }}
@@ -10,10 +10,16 @@
   <div class="cardbody" style="padding-top:6px;padding-bottom:6px">
     {% for m in ready %}
     <label class="check prefrow"><input class="pick" type="checkbox" name="member_id" value="{{ m.id }}" checked>
-      <span style="flex:1">{{ m.name }}</span><span class="mono small muted">{{ m.losap }}</span><span class="badge {{ 'info' if m.role == 'officer' else 'outline' }}" style="margin-left:8px">{{ m.role }}</span></label>
+      <span style="flex:1">{{ m.name }}{% if m.email %} <span class="small muted">· {{ m.email }}</span>{% endif %}</span><span class="mono small muted">{{ m.losap }}</span><span class="badge {{ 'info' if m.role == 'officer' else 'outline' }}" style="margin-left:8px">{{ m.role }}</span></label>
     {% endfor %}
   </div>
-  <div class="cardfoot"><button class="primary" type="submit">Create logins and print slips</button></div>
+  <div class="cardbody choices" style="border-top:1px solid var(--line)">
+    <label class="choice"><input type="radio" name="delivery" value="email" {{ 'checked' if can_email and with_email else 'disabled' }}>
+      <div><b>Email sign-in links</b><span>{% if not can_email %}Set up Gmail first.{% else %}{{ with_email }} of {{ ready|length }} have an email address. Anyone without one gets a printed slip.{% endif %}</span></div></label>
+    <label class="choice"><input type="radio" name="delivery" value="slip" {{ 'checked' if not (can_email and with_email) }}>
+      <div><b>Print slips</b><span>Temporary passwords on paper for everyone picked.</span></div></label>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">Create logins</button></div>
 </form>
 {% endif %}
 {% if skipped %}

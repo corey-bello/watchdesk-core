@@ -15,6 +15,10 @@
       <div style="background:#fff;padding:8px;border-radius:6px;width:132px;flex:none">{{ phone.qr|safe }}</div>
       <div class="small muted">Scan to open the notifications page. Print it for the bay.<br><span class="mono">{{ phone.public_url }}/me/notifications</span></div>
     </div>
+    <div style="display:flex;gap:16px;align-items:center;margin-top:16px">
+      <div style="background:#fff;padding:8px;border-radius:6px;width:132px;flex:none">{{ phone.signup_qr|safe }}</div>
+      <div class="small muted">Signup page: members without a login request one here. You approve them on Members.<br><span class="mono">{{ phone.public_url }}/signup</span></div>
+    </div>
     {% endif %}
   </div>
   <div class="cardfoot"><button class="primary" type="submit">Save</button></div>

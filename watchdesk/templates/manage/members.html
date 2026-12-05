@@ -13,6 +13,24 @@
 </div>
 {% endif %}
 
+{% if requests %}
+<div class="card" style="border-color:var(--yellow)">
+  <div class="cardhead"><div><h2>Asking for access</h2><div class="sub">From the signup page. Approving sends them an email to set their password.</div></div><span class="count">{{ requests|length }}</span></div>
+  <table class="rt">
+    <thead><tr><th>Name</th><th>On the roster</th><th>Email</th><th>Asked</th><th></th></tr></thead>
+    <tbody>{% for r in requests %}<tr>
+      <td><b>{{ r.first }} {{ r.last }}</b>{% if r.losap %}<span class="sub mono">LOSAP {{ r.losap }}</span>{% endif %}</td>
+      <td data-l="On the roster">{% if r.member_id %}<span class="badge ok">Matched</span> <span class="small muted">{{ r.m_first }} {{ r.m_last }}</span>{% else %}<span class="badge warn">Not on the roster yet</span><span class="sub">Approving adds them as a new member</span>{% endif %}</td>
+      <td data-l="Email" class="small">{{ r.email }}</td>
+      <td data-l="Asked" class="small muted">{{ r.created_at[5:16] }} UTC</td>
+      <td class="r actions stack"><form method="post" action="{{ url_for('manage.signup_decide', rid=r.id) }}" style="display:flex;gap:6px;justify-content:flex-end">{{ ui.csrf() }}
+        <button class="sm ghost" name="action" value="decline" onclick="return confirm('Decline {{ r.first }} {{ r.last }}?')">Decline</button>
+        <button class="sm primary" name="action" value="approve">Approve</button></form></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endif %}
+
 <div class="card">
   <div class="cardbody" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <input type="search" id="find" placeholder="Search name, LOSAP, fob or unit" aria-label="Search members" style="flex:1;min-width:200px" autocomplete="off">
@@ -26,7 +44,7 @@
     <tbody>
     {% for m in rows %}{% set u = logins.get(m.id) %}{% set q = quals.get(m.id, ())|list|sort %}
     <tr class="{{ 'dim' if not m.active }}" data-href="{{ url_for('manage.member_edit', mid=m.id) }}"
-        data-find="{{ (m.first ~ ' ' ~ m.last ~ ' ' ~ (m.losap or '') ~ ' ' ~ q|join(' ') ~ ' ' ~ fobs.get(m.id, [])|join(' ') ~ ' ' ~ (u.username if u else ''))|lower }}">
+        data-find="{{ (m.first ~ ' ' ~ m.last ~ ' ' ~ (m.losap or '') ~ ' ' ~ q|join(' ') ~ ' ' ~ fobs.get(m.id, [])|join(' ') ~ ' ' ~ (u.username if u else '') ~ ' ' ~ (m.email or ''))|lower }}">
       <td><a class="rowlink" href="{{ url_for('manage.member_edit', mid=m.id) }}">{{ display_name(m, ranks) }}</a>{% if not m.active %} <span class="badge outline">Inactive</span>{% endif %}</td>
       <td class="mono" data-l="LOSAP">{{ m.losap or '—' }}</td>
       <td data-l="Certs" class="nowrap">{% if m.is_ff %}<span class="badge">FF</span> {% endif %}{% if m.is_emt %}<span class="badge">EMT</span>{% endif %}{% if not m.is_ff and not m.is_emt %}<span class="muted">—</span>{% endif %}</td>

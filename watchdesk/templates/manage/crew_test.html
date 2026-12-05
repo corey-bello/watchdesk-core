@@ -18,7 +18,7 @@
 {% if result %}
 <div class="section-title">Result</div>
 <div class="band {{ result.band.color }}"><span>{{ result.band.text }}</span><small>{{ result.in_station }} in station · {{ result.drivers }} driver{{ '' if result.drivers == 1 else 's' }}</small></div>
-<div class="strip">{% for u in result.strip %}<div><b>{{ u.unit }}</b><span class="s-{{ u.state }}">{{ u.label }}</span>{% if u.primary %} <span class="badge info">Primary</span>{% endif %}</div>{% endfor %}</div>
+{{ ui.unit_tiles(result.strip) }}
 {% endif %}
 {% endblock %}
 {% block scripts %}

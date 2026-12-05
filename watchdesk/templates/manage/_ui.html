@@ -55,3 +55,20 @@
 </table>
 {% else %}<div class="empty">{{ empty }}</div>{% endif %}
 {% endmacro %}
+
+{# Unit tiles with seat dots. Same component as the station screen. strip = station_status()["strip"]. #}
+{% macro unit_tiles(strip, key=True) %}
+<div class="utiles">
+{% for u in strip %}
+  {% set out = u.state in ('alerted', 'enroute', 'on_scene') %}
+  {% set cls = ('s-' ~ u.state) if out else ('s-off' if u.state == 'off_duty' else ('s-needs' if u.state.startswith('needs') else 's-staffed')) %}
+  {% set filled = u.seats|selectattr('filled')|list|length %}
+  <div class="utile {{ cls }}" role="img" aria-label="{{ u.unit }}: {{ u.label }}{% if u.seats %} · {{ filled }} of {{ u.seats|length }} seats{% endif %}" title="{{ u.unit }}: {{ u.label }}{% if u.seats %} · {{ filled }} of {{ u.seats|length }} seats{% endif %}">
+    <span class="code">{{ u.unit }}{% if u.state == 'off_duty' %}<span class="badge outline">Off</span>{% endif %}</span>
+    {% if u.seats %}<span class="seats" aria-hidden="true">{% for d in u.seats %}<i class="{{ 'drv' if d.kind == 'driver' }} {{ 'f' if d.filled }}"></i>{% endfor %}</span>{% endif %}
+    {% if u.state != 'staffed' %}<span class="st">{{ {'needs_driver': 'No driver', 'needs_crew': 'Short crew', 'needs_driver_and_crew': 'Short', 'off_duty': 'Off duty'}.get(u.state, u.label) }}</span>{% endif %}
+  </div>
+{% endfor %}
+</div>
+{% if key %}<div class="seatkey"><span><span class="seats" style="color:var(--text2)"><i class="drv f"></i></span>Driver</span><span><span class="seats" style="color:var(--text2)"><i class="f"></i></span>Crew seat filled</span><span><span class="seats" style="color:var(--text2)"><i></i></span>Empty</span><span>Each unit as if it went alone</span></div>{% endif %}
+{% endmacro %}

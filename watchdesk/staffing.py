@@ -56,8 +56,9 @@ def seat_ok(person, seat, unit_code):
     return True
 
 
-def _match(slots, people):
-    """slots: list of (unit_code, Seat). Returns {slot_index: person} or None."""
+def _match(slots, people, partial=False):
+    """slots: list of (unit_code, Seat). Returns {slot_index: person} or None.
+    partial=True: fill as many seats as possible instead of giving up (for seat dots)."""
     owner = {}  # person.id -> slot index
 
     def try_slot(i, seen):
@@ -77,7 +78,7 @@ def _match(slots, people):
         key=lambda i: sum(seat_ok(p, slots[i][1], slots[i][0]) for p in people),
     )
     for i in order:
-        if not try_slot(i, set()):
+        if not try_slot(i, set()) and not partial:
             return None
     by_id = {p.id: p for p in people}
     return {i: by_id[pid] for pid, i in owner.items()}
@@ -103,6 +104,15 @@ def assign(units, people):
         code, seat = slots[i]
         out[code].append((seat.name, person))
     return out
+
+
+def seat_dots(unit, people):
+    """The unit's required seats, driver first, each marked filled if the people in station
+    could sit there with this unit going alone. [{"kind": "driver"|"crew", "name", "filled"}]."""
+    slots = required_slots(unit)
+    filled = _match(slots, list(people), partial=True) if slots else {}
+    dots = [{"kind": seat.kind, "name": seat.name, "filled": i in filled} for i, (_c, seat) in enumerate(slots)]
+    return sorted(dots, key=lambda d: (d["kind"] != "driver", not d["filled"]))
 
 
 def unit_state(unit, people):
@@ -143,8 +153,8 @@ def station_status(units, people, riding=None):
     strip = []
     for u in units:
         state = u.out or (unit_state(u, people) if u.in_service else "off_duty")
-        strip.append({"unit": u.code, "state": state, "label": STATE_LABELS[state],
-                      "primary": u.primary})
+        strip.append({"unit": u.code, "state": state, "label": STATE_LABELS[state], "primary": u.primary,
+                      "seats": seat_dots(u, people) if u.in_service and not u.out else []})
 
     staffed = {s["unit"] for s in strip if s["state"] == "staffed"}
     primaries = [u for u in units if u.primary and u.in_service]

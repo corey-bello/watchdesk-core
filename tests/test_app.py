@@ -26,6 +26,13 @@ def csrf(client, path):
     return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
 
 
+def login(client, username, password):
+    """Sign in; returns the session's CSRF token, or None if the login failed."""
+    tok = csrf(client, "/login")
+    r = client.post("/login", data={"csrf": tok, "username": username, "password": password})
+    return csrf(client, "/me/notifications") if r.status_code == 302 else None
+
+
 def setup_admin(client):
     tok = csrf(client, "/setup")
     r = client.post("/setup", data={
@@ -1031,3 +1038,79 @@ def test_gmail_direct(client, monkeypatch):
     assert "Gmail settings saved" in page and "abcdefghijklmnop" not in page and "abcd efgh" not in page
     with app.app_context():
         assert get_setting("gmail_password") == "abcdefghijklmnop"
+
+
+def test_signup_email_links(client):
+    """Signup files a request; approving makes the login and emails a one-time set-password link."""
+    tok = setup_admin(client)
+    from io import BytesIO
+    from watchdesk import mailer
+    mailer._sent.clear()
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv")}, content_type="multipart/form-data")
+    client.post("/logout", data={"csrf": tok})
+
+    # Public pages work signed out
+    page = client.get("/signup").get_data(as_text=True)
+    assert "Request access" in page and "Forgot password" in client.get("/forgot").get_data(as_text=True)
+    stok = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    # Roster member (LOSAP + last name match) and a brand-new person
+    r = client.post("/signup", data={"csrf": stok, "first": "Greg", "last": "lang", "losap": "1002", "email": "greg@example.com"})
+    assert "Request sent" in r.get_data(as_text=True)
+    r = client.post("/signup", data={"csrf": stok, "first": "Nora", "last": "New", "losap": "", "email": "nora@example.com"})
+    assert "Request sent" in r.get_data(as_text=True)
+    assert "Already requested" in client.post("/signup", data={"csrf": stok, "first": "Nora", "last": "New", "email": "nora@example.com"}).get_data(as_text=True)
+
+    # Admin sees both, with a count in the nav
+    tok = login(client, "corey", "correct horse 1")
+    page = client.get("/manage/members").get_data(as_text=True)
+    assert "Asking for access" in page and "Matched" in page and "Not on the roster yet" in page and 'class="count">2<' in page
+    rids = re.findall(r'/manage/members/requests/(\d+)', page)
+    r = client.post(f"/manage/members/requests/{rids[0]}", data={"csrf": tok, "action": "approve"}, follow_redirects=True)
+    assert "Approved Greg Lang" in r.get_data(as_text=True)
+    mail = mailer._sent[-1]
+    assert mail["to"] == "greg@example.com" and "Username: 1002" in mail["text"] and "Add to Home Screen" in mail["text"]
+    link = re.search(r'(/welcome/[A-Za-z0-9_\-]+)', mail["text"]).group(1)
+    # New person: approving adds a member and opens their page
+    r = client.post(f"/manage/members/requests/{rids[1]}", data={"csrf": tok, "action": "approve"})
+    assert "/manage/members/" in r.headers["Location"]
+    assert "Nora" in client.get(r.headers["Location"]).get_data(as_text=True)
+
+    # The emailed link sets a password once, then signs in
+    client.post("/logout", data={"csrf": tok})
+    page = client.get(link).get_data(as_text=True)
+    assert "Welcome" in page and "1002" in page
+    wtok = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    r = client.post(link, data={"csrf": wtok, "password": "greg password 1", "password2": "greg password 1"})
+    assert r.status_code == 302 and "/me/notifications" in r.headers["Location"]
+    assert client.get(link).status_code == 410                     # used once
+    client.post("/logout", data={"csrf": wtok})
+    assert login(client, "1002", "greg password 1")
+
+    # Forgot password: same answer whether or not the login exists; real one gets a reset link
+    client.post("/logout", data={"csrf": wtok})
+    ftok = re.search(r'name="csrf" value="([^"]+)"', client.get("/forgot").get_data(as_text=True)).group(1)
+    n = len(mailer._sent)
+    assert "Check your email" in client.post("/forgot", data={"csrf": ftok, "who": "nobody"}).get_data(as_text=True)
+    assert len(mailer._sent) == n
+    client.post("/forgot", data={"csrf": ftok, "who": "greg@example.com"})
+    assert len(mailer._sent) == n + 1 and "Reset your Watch Desk password" in mailer._sent[-1]["subject"]
+
+
+def test_member_login_by_email(client):
+    tok = setup_admin(client)
+    from io import BytesIO
+    from watchdesk import mailer
+    mailer._sent.clear()
+    client.post("/manage/import", data={"csrf": tok, "step": "apply", "url": "",
+        "file": (BytesIO(CSV.encode()), "r.csv")}, content_type="multipart/form-data")
+    page = client.get("/manage/members").get_data(as_text=True)
+    mid = re.search(r'href="/manage/members/(\d+)"[^>]*>Jake Hammond', page).group(1)
+    client.post(f"/manage/members/{mid}", data={"csrf": tok, "first": "Jake", "last": "Hammond", "losap": "1003",
+                                               "fobs": "K4", "is_ff": "1", "is_emt": "1", "active": "1", "email": "jake@example.com"})
+    r = client.post(f"/manage/members/{mid}/login", data={"csrf": tok, "username": "1003", "role": "member", "delivery": "email"},
+                    follow_redirects=True)
+    assert "Sign-in email sent to jake@example.com" in r.get_data(as_text=True)
+    assert mailer._sent[-1]["to"] == "jake@example.com"
+    r = client.post(f"/manage/members/{mid}/email-link", data={"csrf": tok}, follow_redirects=True)
+    assert "Sign-in email sent" in r.get_data(as_text=True) and len(mailer._sent) == 2

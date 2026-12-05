@@ -18,7 +18,7 @@
   {% if user %}
   <nav class="sections">
     <a href="{{ url_for('live.page') }}">Live</a>
-    {% for s in n.sections %}<a href="{{ url_for(s.endpoint, **s.kw) }}" class="{{ 'on' if s.on }}">{{ s.label }}</a>{% endfor %}
+    {% for s in n.sections %}<a href="{{ url_for(s.endpoint, **s.kw) }}" class="{{ 'on' if s.on }}">{{ s.label }}{% if nav_counts.get(s.key) %} <span class="count">{{ nav_counts[s.key] }}</span>{% endif %}</a>{% endfor %}
   </nav>
   <details class="account">
     <summary><span class="avatar">{{ (user.username or '?')[:2]|upper }}</span><span class="name">{{ user.username }}</span></summary>
@@ -35,7 +35,7 @@
 </header>
 
 {% if n.pages|length > 1 %}
-<nav class="subnav-sm">{% for i in n.pages %}<a href="{{ url_for(i.endpoint, **i.kw) }}" class="{{ 'on' if i.on }}">{{ i.label }}</a>{% endfor %}</nav>
+<nav class="subnav-sm">{% for i in n.pages %}<a href="{{ url_for(i.endpoint, **i.kw) }}" class="{{ 'on' if i.on }}">{{ i.label }}{% if nav_counts.get(i.endpoint) %} <span class="count">{{ nav_counts[i.endpoint] }}</span>{% endif %}</a>{% endfor %}</nav>
 {% endif %}
 
 <div class="shell">
@@ -44,7 +44,7 @@
     {% set ns = namespace(g=None) %}
     {% for i in n.pages %}
       {% if i.group and i.group != ns.g %}<div class="group">{{ i.group }}</div>{% set ns.g = i.group %}{% endif %}
-      <a href="{{ url_for(i.endpoint, **i.kw) }}" class="{{ 'on' if i.on }}">{{ i.label }}{% if nav_dots and nav_dots.get(i.kw.get('page')) %}<span class="dot {{ nav_dots[i.kw.get('page')] }}"></span>{% endif %}</a>
+      <a href="{{ url_for(i.endpoint, **i.kw) }}" class="{{ 'on' if i.on }}">{{ i.label }}{% if nav_dots and nav_dots.get(i.kw.get('page')) %}<span class="dot {{ nav_dots[i.kw.get('page')] }}"></span>{% endif %}{% if nav_counts.get(i.endpoint) %}<span class="count" style="margin-left:auto">{{ nav_counts[i.endpoint] }}</span>{% endif %}</a>
     {% endfor %}
   </nav>
   {% endif %}
@@ -62,7 +62,7 @@
     {% if s.key == 'calls' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
     {% elif s.key == 'people' %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>
     {% else %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>{% endif %}
-    {{ s.label }}</a>
+    {{ s.label }}{% if nav_counts.get(s.key) %}<span class="count" style="position:absolute;margin-left:22px;margin-top:-4px">{{ nav_counts[s.key] }}</span>{% endif %}</a>
   {% endfor %}
 </nav>
 {% endif %}

@@ -17,6 +17,7 @@
         {% for r in ranks %}<option value="{{ r.id }}" {{ 'selected' if (v.rank_id|string) == (r.id|string) }}>{{ r.name }}{{ ' (' ~ r.abbrev ~ ')' if r.abbrev }}</option>{% endfor %}
       </select><span class="hint">Shown before the name. Never affects staffing.</span></div>
     <div class="field"><label for="f5">Key fobs</label><input id="f5" name="fobs" class="mono" value="{{ form.fobs if error else fobs|join(', ') }}"><span class="hint">Separate with commas</span></div>
+    <div class="field"><label for="f8">Email</label><input id="f8" name="email" type="email" value="{{ v.email or '' }}" autocapitalize="off"><span class="hint">For sign-in links and password resets</span></div>
     <div class="field"><label for="f6">GroupMe user ID</label><input id="f6" name="groupme_user_id" class="mono" value="{{ v.groupme_user_id or '' }}"><span class="hint">For /in and /out in GroupMe</span></div>
   </div>
 
@@ -61,7 +62,8 @@
     {{ ui.csrf() }}<input type="hidden" name="uid" value="{{ login.id }}"><input type="hidden" name="next" value="{{ request.path }}">
     {% if login.active %}<button class="ghost" name="action" value="disable" type="submit" style="margin-right:auto">Block sign-in</button>
     {% else %}<button class="ghost" name="action" value="enable" type="submit" style="margin-right:auto">Unblock sign-in</button>{% endif %}
-    <button type="submit" formaction="{{ url_for('manage.user_slip', uid=login.id) }}" formtarget="_blank">Reset password and print slip</button>
+    <button type="submit" class="ghost" formaction="{{ url_for('manage.user_slip', uid=login.id) }}" formtarget="_blank">Print a slip</button>
+    <button type="submit" {{ 'disabled title="Add an email address first"' if not member.email }} formaction="{{ url_for('manage.member_email_link', mid=member.id) }}">Email sign-in link</button>
   </form>
   {% endif %}
   {% elif can_logins %}
@@ -71,7 +73,13 @@
       <div class="field"><label for="lu">Username</label><input id="lu" name="username" class="mono" value="{{ suggest.username }}" required autocapitalize="off"><span class="hint">Their LOSAP number by default</span></div>
       <div class="field"><label for="lr">Role</label><select id="lr" name="role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == suggest.role }}>{{ r|capitalize }}</option>{% endfor %}</select></div>
     </div>
-    <div class="cardfoot"><span class="left">Gets a temporary password on a printable slip.</span><button class="primary" type="submit">Create login</button></div>
+    <div class="cardbody choices" style="padding-top:0">
+      <label class="choice"><input type="radio" name="delivery" value="email" {{ 'checked' if member.email else 'disabled' }}>
+        <div><b>Email a sign-in link</b><span>{{ ('To ' ~ member.email ~ '. One-time link to set a password, plus phone setup steps.') if member.email else 'Add an email address above first.' }}</span></div></label>
+      <label class="choice"><input type="radio" name="delivery" value="slip" {{ 'checked' if not member.email }}>
+        <div><b>Print a slip</b><span>Temporary password on paper. They change it at first sign-in.</span></div></label>
+    </div>
+    <div class="cardfoot"><button class="primary" type="submit">Create login</button></div>
   </form>
   {% else %}
   <div class="cardbody"><span class="muted">No login. An admin can create one.</span></div>

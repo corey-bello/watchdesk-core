@@ -282,3 +282,22 @@ form.inline { display: inline; margin: 0; }
 }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 table.clickable tbody tr { cursor: pointer; }
+.count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--yellow); color: #000; font-size: 11px; font-weight: 800; line-height: 1; }
+/* ---------- unit tiles (same component as the station screen) ---------- */
+.utiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-top: 10px; }
+.utile { display: flex; flex-direction: column; gap: 7px; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--faint);
+  border-radius: var(--r); padding: 10px 12px; min-width: 0; }
+.utile .code { font: 700 17px var(--mono); color: var(--text); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.utile .st { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.utile.s-staffed { border-top-color: var(--green); color: var(--green); }
+.utile.s-needs { border-top-color: var(--yellow); color: var(--yellow); }
+.utile.s-off { opacity: .45; color: var(--muted); }
+.utile.s-alerted { border-top-color: var(--pink); } .utile.s-enroute { border-top-color: var(--violet); } .utile.s-on_scene { border-top-color: var(--cyan); }
+.seats { display: flex; gap: 5px; flex-wrap: wrap; }
+.seats i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; display: block; }
+.seats i.drv { border-radius: 2px; }
+.seats i.f { background: currentColor; }
+.seatkey { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.seatkey span { display: inline-flex; gap: 5px; align-items: center; }
+@media (max-width: 860px) { .utiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .utile { padding: 8px 9px; } .utile .code { font-size: 14px; } .seats i { width: 9px; height: 9px; } }

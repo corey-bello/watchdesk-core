@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Set your password{% endblock %}
+{% block body %}
+<div class="narrowpage">
+  {% if bad %}
+    <div class="pagehead"><div><h1>This link doesn't work anymore</h1><p class="lede">Links work once, and only for a while. Ask for a new one.</p></div></div>
+    <a class="btn" href="{{ url_for('accounts.forgot') }}">Email me a new link</a> <a class="btn ghost" href="{{ url_for('auth.login') }}">Sign in</a>
+  {% else %}
+    <div class="pagehead"><div><h1>{{ 'Welcome' if link.purpose == 'welcome' else 'Set a new password' }}</h1>
+      <p class="lede">Your username is <b class="mono">{{ link.username }}</b>. Choose a password.</p></div></div>
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+    <form method="post" class="card">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input type="text" name="username" value="{{ link.username }}" autocomplete="username" hidden>
+      <div class="cardbody" style="display:flex;flex-direction:column;gap:16px">
+        <div class="field"><label for="w1">Password</label><input id="w1" type="password" name="password" autocomplete="new-password" required autofocus><span class="hint">At least 10 characters</span></div>
+        <div class="field"><label for="w2">Password again</label><input id="w2" type="password" name="password2" autocomplete="new-password" required></div>
+      </div>
+      <div class="cardfoot"><button class="primary" type="submit" style="width:100%">Set password and sign in</button></div>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}
