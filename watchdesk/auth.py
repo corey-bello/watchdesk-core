@@ -139,9 +139,14 @@ def login():
         else:
             db = get_db()
             row = db.execute(
+                # Username (usually the LOSAP number) or the member's email. An email shared by two
+                # members matches neither, so it can never sign in as the wrong person.
                 "SELECT u.* FROM users u LEFT JOIN members m ON m.id = u.member_id "
-                "WHERE u.username = ? AND u.active = 1 AND (u.member_id IS NULL OR m.active = 1)",
-                (request.form.get("username", "").strip(),),
+                "WHERE u.active = 1 AND (u.member_id IS NULL OR m.active = 1) AND ("
+                "  lower(u.username) = lower(:who) OR (instr(:who, '@') > 0 AND lower(m.email) = lower(:who) AND "
+                "  (SELECT COUNT(*) FROM members m2 JOIN users u2 ON u2.member_id = m2.id WHERE lower(m2.email) = lower(:who)) = 1)) "
+                "ORDER BY lower(u.username) = lower(:who) DESC LIMIT 1",
+                {"who": request.form.get("username", "").strip()},
             ).fetchone()
             if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
                 q.clear()
@@ -156,7 +161,7 @@ def login():
             q.append(now)
             audit(request.form.get("username", "?")[:40], "login_failed", ip)
             get_db().commit()
-            error = "Wrong username or password."
+            error = "Wrong LOSAP number, email or password."
     return render_template("login.html", error=error)
 
 

@@ -60,7 +60,7 @@ def send_link(user, email, first, purpose="welcome"):
     if purpose == "welcome":
         subject = f"Your Watch Desk login for {name}"
         text = (f"Hi {first},\n\nYou have a login for Watch Desk, {name}'s staffing and call board.\n\n"
-                f"Username: {user['username']}\n\n"
+                f"Sign in with: {user['username']}" + (f" or {email}" if "@" not in user["username"] else "") + "\n\n"
                 f"1. Set your password (link works once, for {hours // 24} days):\n   {link}\n\n"
                 f"2. Get notifications on your phone:\n"
                 f"   iPhone: open {base_url()} in Safari, tap Share, then Add to Home Screen. Open it from the home screen.\n"
@@ -84,7 +84,8 @@ def send_link(user, email, first, purpose="welcome"):
 
 def _open_link(token):
     return get_db().execute(
-        "SELECT l.*, u.username FROM sign_in_links l JOIN users u ON u.id = l.user_id "
+        "SELECT l.*, u.username, m.email FROM sign_in_links l JOIN users u ON u.id = l.user_id "
+        "LEFT JOIN members m ON m.id = u.member_id "
         "WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > datetime('now') AND u.active = 1",
         (_hash(token),)).fetchone()
 

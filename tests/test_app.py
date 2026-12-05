@@ -1069,7 +1069,7 @@ def test_signup_email_links(client):
     r = client.post(f"/manage/members/requests/{rids[0]}", data={"csrf": tok, "action": "approve"}, follow_redirects=True)
     assert "Approved Greg Lang" in r.get_data(as_text=True)
     mail = mailer._sent[-1]
-    assert mail["to"] == "greg@example.com" and "Username: 1002" in mail["text"] and "Add to Home Screen" in mail["text"]
+    assert mail["to"] == "greg@example.com" and "Sign in with: 1002 or greg@example.com" in mail["text"] and "Add to Home Screen" in mail["text"]
     link = re.search(r'(/welcome/[A-Za-z0-9_\-]+)', mail["text"]).group(1)
     # New person: approving adds a member and opens their page
     r = client.post(f"/manage/members/requests/{rids[1]}", data={"csrf": tok, "action": "approve"})
@@ -1086,6 +1086,10 @@ def test_signup_email_links(client):
     assert client.get(link).status_code == 410                     # used once
     client.post("/logout", data={"csrf": wtok})
     assert login(client, "1002", "greg password 1")
+    client.post("/logout", data={"csrf": wtok})
+    assert login(client, "Greg@Example.com", "greg password 1")      # email works too, any case
+    client.post("/logout", data={"csrf": wtok})
+    assert login(client, "greg@example.com", "wrong password") is None
 
     # Forgot password: same answer whether or not the login exists; real one gets a reset link
     client.post("/logout", data={"csrf": wtok})
@@ -1114,3 +1118,20 @@ def test_member_login_by_email(client):
     assert mailer._sent[-1]["to"] == "jake@example.com"
     r = client.post(f"/manage/members/{mid}/email-link", data={"csrf": tok}, follow_redirects=True)
     assert "Sign-in email sent" in r.get_data(as_text=True) and len(mailer._sent) == 2
+
+
+def test_shared_email_cannot_sign_in(client):
+    """Two members with the same email: email sign-in matches neither; LOSAP still works."""
+    tok = setup_admin(client)
+    from werkzeug.security import generate_password_hash
+    with client.application.app_context():
+        from watchdesk.db import get_db
+        db = get_db()
+        for losap, first in (("5001", "Ann"), ("5002", "Bob")):
+            mid = db.execute("INSERT INTO members (losap, first, last, email) VALUES (?,?,'Shared','home@example.com')", (losap, first)).lastrowid
+            db.execute("INSERT INTO users (username, password_hash, role, member_id) VALUES (?,?,'member',?)",
+                       (losap, generate_password_hash("same password 1"), mid))
+        db.commit()
+    client.post("/logout", data={"csrf": tok})
+    assert login(client, "home@example.com", "same password 1") is None
+    assert login(client, "5001", "same password 1")
