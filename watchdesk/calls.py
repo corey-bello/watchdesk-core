@@ -131,6 +131,9 @@ def handle(body, source="active911"):
     codes = [u.code for u in repo.units(raw=True)]
     alerted = our_units_in(a["units_raw"], codes)
     ghosts = [g for g in ghost_units_in(a["units_raw"], codes) if g not in alerted]
+    if source != "test" and (alerted or ghosts):
+        from . import crews as _crews
+        _crews.end_test_runs(db, alerted + ghosts, "replaced by a real call")   # a real page beats a test call
     station = db.execute("SELECT name, short_name FROM station WHERE id = 1").fetchone()
     short = (station["name"].split()[0] if station and station["name"] else "Station")
     from . import categories, crews

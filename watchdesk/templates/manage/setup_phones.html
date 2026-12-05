@@ -24,6 +24,22 @@
   <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
 </form>
 
+<div class="card">
+  <div class="cardhead"><div><h2>Recent pushes</h2><div class="sub">When each notification left Watch Desk and how long Apple or Google took to accept it. A delay after that is on the phone's side. Times are UTC.</div></div></div>
+  {% if pushes %}
+  <table class="rt">
+    <thead><tr><th>Sent</th><th>Kind</th><th>To</th><th class="r">Accepted in</th><th>Result</th></tr></thead>
+    <tbody>{% for p in pushes %}<tr>
+      <td class="mono small nowrap">{{ (p.sent or p.queued)[5:19] }}{% if p.queued and p.sent and p.queued != p.sent %}<span class="sub">queued {{ p.queued[11:19] }}</span>{% endif %}</td>
+      <td data-l="Kind">{{ p.kind|replace('_', ' ') }}</td>
+      <td data-l="To">{{ p.who }}{% if p.phone %}<span class="sub">{{ p.phone }}</span>{% endif %}</td>
+      <td class="r mono" data-l="Accepted in">{{ '%.1f s'|format(p.ms / 1000) if p.ms is not none else '—' }}</td>
+      <td data-l="Result">{% if p.state == 'ok' %}<span class="badge ok">Sent</span>{% elif p.state == 'gone' %}<span class="badge outline">Phone removed</span>{% else %}<span class="badge bad">Failed</span><span class="sub">{{ p.error }}</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="empty">No pushes logged yet. This log starts with v0.20.3.</div>{% endif %}
+</div>
+
 <div class="card narrow">
   <div class="cardhead"><div><h2>Station screen links</h2><div class="sub">Read-only, no login. Anyone with the link can see the screen.</div></div></div>
   <div class="cardbody flush">{{ ui.keys_table(kiosk_keys, 'No station screen links yet.') }}</div>

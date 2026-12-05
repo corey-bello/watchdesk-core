@@ -242,7 +242,10 @@ def call(call_id):
     members = db.execute("SELECT * FROM members WHERE active = 1 ORDER BY last, first").fetchall()
     ranks = repo.ranks_by_id()
     events = db.execute("SELECT * FROM unit_events WHERE call_id = ? ORDER BY id", (call_id,)).fetchall()
-    return render_template("history_call.html", row=row, c=c, outcomes=OUTCOMES, events=events,
+    auto_end = {r["unit"]: r["end_reason"] for r in db.execute(
+        "SELECT unit, end_reason FROM unit_runs WHERE call_id = ? AND end_reason IN "
+        "('ended automatically, no clear', 'test call over', 'replaced by a real call')", (call_id,))}
+    return render_template("history_call.html", row=row, c=c, outcomes=OUTCOMES, events=events, auto_end=auto_end,
                            members=[(m["id"], repo.display_name(m, ranks)) for m in members],
                            local=lambda t: local(t, tz, "%m/%d/%Y %H:%M:%S"))
 

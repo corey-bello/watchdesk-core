@@ -724,7 +724,7 @@ def test_phone_app_and_push(client, monkeypatch):
     sent = []
     import watchdesk.push as P
     monkeypatch.setattr(P, "_deliver", lambda subs, payload, ttl, urg, pem, contact, res:
-                        [sent.append((s["endpoint"], payload)) or res.append((s["id"], "ok", "")) for s in subs])
+                        [sent.append((s["endpoint"], payload)) or res.append((s["id"], "ok", "", "2026-01-01 00:00:00", 120)) for s in subs])
     t = client.post("/api/push/test", json={}, headers={"X-CSRF": tok}).get_json()
     assert t["ok"] and sent[-1][1]["title"].endswith("Test")
     # prefs: dispatch on by default, clear off; notifier routes to push even with GroupMe off
@@ -883,7 +883,7 @@ def test_watchdog_alert(client, monkeypatch):
     sent = []
     import watchdesk.push as P
     monkeypatch.setattr(P, "_deliver", lambda subs, payload, ttl, urg, pem, contact, res:
-                        [sent.append(payload) or res.append((s["id"], "ok", "")) for s in subs])
+                        [sent.append(payload) or res.append((s["id"], "ok", "", "2026-01-01 00:00:00", 120)) for s in subs])
     assert client.post("/api/in/alert", json={"msg": "x"}).status_code == 401
     kuma = {"heartbeat": {"status": 0, "msg": "connect ECONNREFUSED"}, "monitor": {"name": "Node-RED"}, "msg": "[Node-RED] [🔴 Down]"}
     assert client.post("/api/in/alert", json=kuma, headers=H).get_json()["sent_to"] == 0   # off by default
@@ -1135,3 +1135,53 @@ def test_shared_email_cannot_sign_in(client):
     client.post("/logout", data={"csrf": tok})
     assert login(client, "home@example.com", "same password 1") is None
     assert login(client, "5001", "same password 1")
+
+
+def test_test_call_never_blocks_a_real_call(client, monkeypatch):
+    """Dec 5: E441 tapped enroute on a test call stayed 'out'; the real page said 'waiting on E441 (on another call)'."""
+    tok, call = _setup_calls(client, monkeypatch)
+    import watchdesk.notify as n
+    sent = []
+    monkeypatch.setattr(n, "send", lambda kind, text, wait=False: sent.append((kind, text)) or (True, "x"))
+    import watchdesk.crews as cr, watchdesk.calls as ca
+    monkeypatch.setattr(cr, "notify", n); monkeypatch.setattr(ca, "notify", n)
+    page = client.post("/manage/integrations", data={"csrf": tok, "action": "token_new"}).get_data(as_text=True)
+    H = {"Authorization": "Bearer " + re.search(r'(wd_[A-Za-z0-9_\-]+)', page).group(1)}
+    client.post("/api/in/roster", json={"roster": [{"id": "K1"}, {"id": "K3"}, {"id": "K4"}, {"id": "K5"}]}, headers=H)
+    client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"], "address": "X"})
+    c = client.get("/api/live").get_json()["calls"][0]
+    client.post("/api/run/enroute", json={"unit": "E441", "call_id": c["id"]}, headers={"X-CSRF": tok})
+    sent.clear()
+    a911 = {"alert": {"id": 5512, "normalized_message": {"description": "GASRESD - RESIDENTIAL GAS LEAK",
+            "units": "HAE1013 E441 zSTA45", "address": "20626 WEST LIBERTY RD"}}}
+    r = client.post("/api/in/active911", json=a911, headers=H).get_json()
+    assert "Direct" in r["posted"] and "another call" not in r["posted"]
+    with client.application.app_context():
+        from watchdesk.db import get_db
+        db = get_db()
+        assert db.execute("SELECT end_reason FROM unit_runs WHERE call_id = ?", (c["id"],)).fetchone()["end_reason"] == "replaced by a real call"
+        # The crew going now starts a fresh run on the real call: no "now on" move message
+        from watchdesk import crews
+        crews.start("E441", None, "radio")
+        assert not any("now on" in t for _k, t in sent)
+        assert db.execute("SELECT call_id FROM unit_runs WHERE unit = 'E441' AND ended_at IS NULL").fetchone()["call_id"] == r["call_id"]
+
+
+def test_runs_expire(client, monkeypatch):
+    tok, call = _setup_calls(client, monkeypatch)
+    client.post("/calls/test", data={"csrf": tok, "code": "TRBRD", "units": ["E441"], "address": "X"})
+    c = client.get("/api/live").get_json()["calls"][0]
+    client.post("/api/run/enroute", json={"unit": "E441", "call_id": c["id"]}, headers={"X-CSRF": tok})
+    with client.application.app_context():
+        from watchdesk.db import get_db
+        from watchdesk import crews
+        db = get_db()
+        assert len(crews.active_runs(db)) == 1
+        db.execute("UPDATE unit_runs SET started_at = datetime('now', '-16 minutes')"); db.commit()
+        assert crews.active_runs(db) == []                                      # test run: over after 15 min
+        db.execute("INSERT INTO unit_runs (unit, status, source, started_at) VALUES ('S442', 'on_scene', 'radio', datetime('now', '-5 hours'))")
+        db.commit()
+        assert len(crews.active_runs(db)) == 1                                  # long real call: still out at 5 h
+        db.execute("UPDATE unit_runs SET started_at = datetime('now', '-7 hours') WHERE unit = 'S442'"); db.commit()
+        assert crews.active_runs(db) == []
+        assert db.execute("SELECT end_reason FROM unit_runs WHERE unit = 'S442'").fetchone()[0] == "ended automatically, no clear"

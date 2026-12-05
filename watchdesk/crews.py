@@ -54,7 +54,35 @@ def _duty_units(db):
     return {u.code: u for u in repo.units(raw=True)}
 
 
+TEST_RUN_MIN = 15      # a test call's run ends by itself: nothing will ever clear it
+STALE_RUN_HOURS = 6    # safety net: a real run with no clear ends after this
+
+
+def end_test_runs(db, units=None, reason="test call over"):
+    """End runs on test calls (all, or just these units). A real page always beats a test call."""
+    q = ("UPDATE unit_runs SET ended_at = datetime('now'), end_reason = ? WHERE ended_at IS NULL "
+         "AND call_id IN (SELECT id FROM calls WHERE a911_id LIKE 'test-%')")
+    args = [reason]
+    if units:
+        q += f" AND unit IN ({','.join('?' * len(units))})"
+        args += list(units)
+    return db.execute(q, args).rowcount
+
+
+def expire_runs(db):
+    """Runs never stay open forever: test runs end after TEST_RUN_MIN, any run after STALE_RUN_HOURS."""
+    n = db.execute("UPDATE unit_runs SET ended_at = datetime('now'), end_reason = 'test call over' "
+                   "WHERE ended_at IS NULL AND started_at < datetime('now', ?) "
+                   "AND call_id IN (SELECT id FROM calls WHERE a911_id LIKE 'test-%')", (f"-{TEST_RUN_MIN} minutes",)).rowcount
+    n += db.execute("UPDATE unit_runs SET ended_at = datetime('now'), end_reason = 'ended automatically, no clear' "
+                    "WHERE ended_at IS NULL AND started_at < datetime('now', ?)", (f"-{STALE_RUN_HOURS} hours",)).rowcount
+    if n:
+        db.commit()
+    return n
+
+
 def active_runs(db):
+    expire_runs(db)
     return db.execute("SELECT * FROM unit_runs WHERE ended_at IS NULL ORDER BY started_at, id").fetchall()
 
 

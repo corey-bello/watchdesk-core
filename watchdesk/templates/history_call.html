@@ -17,6 +17,7 @@
     <div class="mono small muted">{% for k, lbl in [('dispatched','D'), ('enroute','E'), ('arrived','A'), ('cleared','C')] %}{{ lbl }} {{ x.times[k] or '—' }}{{ ' · ' if not loop.last }}{% endfor %}</div>
   </div>
   <div class="cardbody">
+    {% if auto_end.get(x.unit) %}<div class="callout small">Run {{ auto_end[x.unit] }}{{ ' (no clear email came in within 6 hours)' if auto_end[x.unit].startswith('ended automatically') }}.</div>{% endif %}
     {% if x.override %}<div class="callout warn small">✎ Corrected by {{ x.by }}{% if x.computed %} (system said {{ outcomes.get(x.computed, x.computed) }}){% endif %}{% if x.note %}: “{{ x.note }}”{% endif %}</div>{% endif %}
     <dl class="facts">
       <dt>Crew</dt><dd>{{ x.crew or '—' }}{% if x.crew_by %} <span class="muted small">from {{ x.crew_by }}</span>{% endif %}</dd>

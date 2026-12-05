@@ -1074,7 +1074,14 @@ def _setup_ctx():
     tokens = get_db().execute("SELECT * FROM api_tokens WHERE revoked = 0 ORDER BY id").fetchall()
     d = get_db().execute("SELECT COUNT(*) n, COUNT(DISTINCT user_id) u FROM devices").fetchone()
     url = g("public_url")
+    pushes = []
+    for e in get_db().execute("SELECT e.payload, u.username, d.label FROM events e "
+                              "LEFT JOIN devices d ON d.id = json_extract(e.payload, '$.device_id') "
+                              "LEFT JOIN users u ON u.id = d.user_id WHERE e.type = 'push' ORDER BY e.id DESC LIMIT 25"):
+        p = json.loads(e["payload"])
+        pushes.append({**p, "who": e["username"] or "removed phone", "phone": e["label"] or ""})
     return {
+        "pushes": pushes,
         "gmail": {**gmail_mod.config(), "status": gmail_mod.status()},
         "gm": notify.groupme_config(),
         "radio": {"enabled": g("radio_enabled", "0") == "1", "url": g("radio_url", "http://192.168.1.111:5050/api/unit_status"),
