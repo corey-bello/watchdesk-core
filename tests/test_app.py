@@ -52,7 +52,7 @@ def test_full_flow(client):
     r = client.post("/manage/units/preset", data={"csrf": tok, "preset": "hereford"})
     assert r.status_code == 302
     page = client.get("/manage/units").get_data(as_text=True)
-    assert "E441" in page and "TT446" in page and "PRIMARY" in page
+    assert "E441" in page and "TT446" in page and "Primary" in page
 
     # Import roster (file upload), drivers get everything except TT446.
     from io import BytesIO
@@ -85,11 +85,11 @@ def test_full_flow(client):
         "csrf": tok, "step": "apply", "url": "",
         "file": (BytesIO(CSV.encode()), "roster.csv")}, content_type="multipart/form-data")
     page = client.get("/manage/members").get_data(as_text=True)
-    assert page.count("<b>Ryan Campion</b>") == 1
+    assert page.count(">Ryan Campion</a>") == 1
 
     # Add a user, temp password shown once, must change at first login.
     r = client.post("/manage/users", data={"csrf": tok, "action": "add", "username": "lt", "role": "officer"})
-    temp = re.search(r'class="temp">([^<]+)<', r.get_data(as_text=True)).group(1)
+    temp = re.search(r'class="secret"[^>]*>([^<]+)<', r.get_data(as_text=True)).group(1)
     client.post("/logout", data={"csrf": tok})
     tok2 = csrf(client, "/login")
     r = client.post("/login", data={"csrf": tok2, "username": "lt", "password": temp})
@@ -102,7 +102,7 @@ def test_full_flow(client):
     client.post("/login", data={"csrf": tok3, "username": "corey", "password": "correct horse 1"})
     tok3 = csrf(client, "/manage/units")
     page = client.get("/manage/audit").get_data(as_text=True)
-    assert "roster import" in page and "driver qual added" in page
+    assert "roster import" in page.lower() and "driver qual added" in page.lower()
 
 
 def test_api_requires_login(client):
@@ -246,7 +246,7 @@ def test_categories_rules(client, monkeypatch):
     # Unknown code -> Default -> listed as unassigned
     call("ZZNEW - SOMETHING NEW", "E441", two)
     page = client.get("/manage/categories").get_data(as_text=True)
-    assert "ZZNEW" in page and "Unassigned call types" in page
+    assert "ZZNEW" in page and "New call types" in page
     # Test-a-code box: exact beats prefix
     page = client.get("/manage/categories?code=FALLASSIST").get_data(as_text=True)
     assert "Assist / service" in page
@@ -280,7 +280,7 @@ def test_clear_times(client, monkeypatch):
     assert "S442 cleared without responding" in clear("S442", "00:00:00", "17:10:00")["result"]
     assert "E441 clear" in clear("E441", "17:02:00", "17:30:00")["result"]
     page = client.get("/calls").get_data(as_text=True)
-    assert "<b>E441</b>" in page and "S442 cxl" in page   # E441 went, so S442 becomes cxl
+    assert "oc-responded\">E441<" in page and "S442 cxl" in page   # E441 went, so S442 becomes cxl
     assert "duplicate" in clear("E441", "17:02:00", "17:30:00")["result"]
     # Nobody went, cleared within 3 min -> Cancelled
     call("FIREARESD - FIRE ALARM", "E441", ["K1"])
@@ -303,7 +303,7 @@ def test_su448_takes_e441_call(client, monkeypatch):
     clear("E441", "00:00:00", "17:05:00")
     clear("SU448", "17:01:00", "17:40:00")
     page = client.get("/calls").get_data(as_text=True)
-    assert "<b>SU448</b>" in page and "E441 cxl" in page
+    assert "oc-responded\">SU448<" in page and "E441 cxl" in page
 
 
 def test_clear_matches_by_cad(client, monkeypatch):
@@ -322,7 +322,7 @@ def test_clear_matches_by_cad(client, monkeypatch):
     r = client.post("/api/in/cleartimes", json={"body": su}, headers=H).get_json()
     assert "ELEVMALF" in r["result"] and "SU448 clear" in r["result"]
     page = client.get("/calls").get_data(as_text=True)
-    assert "<b>SU448</b>" in page and "E441 cxl" in page
+    assert "oc-responded\">SU448<" in page and "E441 cxl" in page
 
 
 def test_alert_cad_and_time_from_email_text(client, monkeypatch):
@@ -739,7 +739,7 @@ def test_phone_app_and_push(client, monkeypatch):
     assert "Strict-Transport-Security" not in r.headers
     # QR on Integrations
     client.post("/manage/integrations", data={"csrf": tok, "action": "public_url", "public_url": "https://desk.example.org"})
-    assert "<svg" in client.get("/manage/integrations").get_data(as_text=True)
+    assert "<svg" in client.get("/manage/setup/phones").get_data(as_text=True)
 
 
 def test_radio_health(client, monkeypatch):
@@ -850,7 +850,8 @@ def test_phase1_timeclock_clock_compare_parity(client, monkeypatch):
         from watchdesk.db import get_db
         diff = mirror.compare(get_db(), {"K1": {"displayName": "R. Campion"}})
     assert diff["only_node_red"] == ["Ryan Campion"] and diff["only_watch_desk"] == ["Greg Lang"]
-    assert "On duty in Node-RED only: Ryan Campion" in client.get("/manage/integrations").get_data(as_text=True)
+    page = client.get("/manage/setup/transition").get_data(as_text=True)
+    assert "Only in Node-RED" in page and "Ryan Campion" in page
     # parity: Node-RED's KGC post matched to the call by code + time
     call("TRBRD - TROUBLE BREATHING", "E441", ["K1", "K3"])
     import time as _t
@@ -885,7 +886,7 @@ def test_watchdog_alert(client, monkeypatch):
     kuma["heartbeat"]["status"] = 1
     client.post("/api/in/alert", json=kuma, headers=H); time.sleep(0.3)
     assert sent[-1]["body"] == "✅ Node-RED back up"
-    assert "✅ Node-RED back up" in client.get("/manage/integrations").get_data(as_text=True)
+    assert "✅ Node-RED back up" in client.get("/manage/setup/watchdog").get_data(as_text=True)
 
 
 def test_crew_checklist_and_member_naming(client, monkeypatch):

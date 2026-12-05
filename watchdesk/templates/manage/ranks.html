@@ -1,32 +1,33 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Ranks{% endblock %}
 {% block body %}
-<h1>Ranks</h1>
-<p class="lede">Shown in front of names ("Lt. J. Mcgillin"). Rank is display only: it never changes staffing, and it isn't the app role.</p>
-<form method="post" class="card" style="max-width:820px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <table>
-    <thead><tr><th>Name</th><th>Shown as</th><th>Order</th><th class="c">Officer</th><th>Members</th><th class="c">Delete</th></tr></thead>
+{{ ui.head('Ranks', 'Shown before names, like "Lt. J. Mcgillin". Display only: rank never changes staffing. Officer ranks get the officer role when logins are created.') }}
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardbody flush">
+  <table class="rt">
+    <thead><tr><th>Rank</th><th>Shown as</th><th>Order</th><th class="c">Officer</th><th>Members</th><th></th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
-      <td><input type="hidden" name="id" value="{{ r.id }}"><input name="name" value="{{ r.name }}"></td>
-      <td><input name="abbrev" value="{{ r.abbrev }}"></td>
-      <td style="width:90px"><input type="number" name="sort" value="{{ r.sort }}"></td>
-      <td class="c"><input type="checkbox" name="is_officer" value="{{ r.id }}" {{ 'checked' if r.is_officer }}></td>
-      <td>{{ r.n }}</td>
-      <td class="c"><input type="checkbox" name="delete" value="{{ r.id }}"></td>
+      <td><input type="hidden" name="id" value="{{ r.id }}"><input name="name" value="{{ r.name }}" aria-label="Rank name"></td>
+      <td data-l="Shown as"><input name="abbrev" value="{{ r.abbrev }}" style="max-width:110px" aria-label="Short form"></td>
+      <td data-l="Order"><input type="number" name="sort" value="{{ r.sort }}" style="width:80px" aria-label="Order"></td>
+      <td class="c" data-l="Officer"><input type="checkbox" name="is_officer" value="{{ r.id }}" {{ 'checked' if r.is_officer }} aria-label="Officer rank"></td>
+      <td data-l="Members">{{ r.n }}</td>
+      <td class="r actions"><button class="sm ghost" type="submit" name="delete" value="{{ r.id }}" onclick="return confirm('Remove the rank {{ r.name }}?{{ ' ' ~ r.n ~ ' member(s) will have no rank.' if r.n }}')">Remove</button></td>
     </tr>
     {% endfor %}
     <tr>
-      <td><input type="hidden" name="id" value="new"><input name="name" placeholder="Add a rank"></td>
-      <td><input name="abbrev" placeholder="Lt."></td>
-      <td><input type="number" name="sort" value="{{ (rows|length + 1) }}"></td>
-      <td class="c"><input type="checkbox" name="is_officer" value="new"></td>
+      <td><input type="hidden" name="id" value="new"><input name="name" placeholder="New rank" aria-label="New rank name"></td>
+      <td data-l="Shown as"><input name="abbrev" placeholder="Lt." style="max-width:110px" aria-label="New rank short form"></td>
+      <td data-l="Order"><input type="number" name="sort" value="{{ (rows|length + 1) }}" style="width:80px" aria-label="New rank order"></td>
+      <td class="c" data-l="Officer"><input type="checkbox" name="is_officer" value="new" aria-label="New rank is an officer rank"></td>
       <td></td><td></td>
     </tr>
     </tbody>
   </table>
-  <button class="primary" type="submit" style="margin-top:14px">Save ranks</button>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
 </form>
 {% endblock %}

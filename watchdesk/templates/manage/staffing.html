@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% macro status(s) %}
 <div class="band {{ s.band.color }}">
   <span>{{ s.band.text }}</span>
@@ -6,21 +6,20 @@
 </div>
 <div class="strip">
   {% for u in s.strip %}
-  <div><b>{{ u.unit }}</b><span class="s-{{ u.state }}">{{ u.label }}</span>{% if u.primary %} <span class="tag outline">PRIMARY</span>{% endif %}</div>
+  <div><b>{{ u.unit }}</b><span class="s-{{ u.state }}">{{ u.label }}</span>{% if u.primary %} <span class="badge info">Primary</span>{% endif %}</div>
   {% endfor %}
 </div>
 {% endmacro %}
-{% block title %}Staffing{% endblock %}
+{% block title %}On duty{% endblock %}
 {% block body %}
-<h1>Staffing</h1>
-<p class="lede">Live, from who's clocked in to this system. Clock-ins start arriving here once the timeclock copy is hooked up.</p>
+{{ ui.head('On duty', 'Who\'s in station right now, and what that means for each unit.') }}
 {% if not units %}
-  <div class="note">No units yet. {% if role_at_least('admin') %}<a href="{{ url_for('manage.units') }}">Add units</a> first.{% endif %}</div>
+  <div class="card"><div class="empty">No units yet.{% if role_at_least('admin') %} <a href="{{ url_for('manage.units') }}">Add units</a> first.{% endif %}</div></div>
 {% else %}
   {{ status(live) }}
 
   {% if riding %}
-  <h2>Out on calls</h2>
+  <div class="section-title">Out on calls</div>
   <div class="strip">
     {% for unit, r in riding.items() %}
     <div><b>{{ unit }}</b> <span class="small muted">{{ r.status|replace('_', ' ') }}</span>
@@ -29,28 +28,24 @@
     </div>
     {% endfor %}
   </div>
-  <p class="muted small" style="margin-top:6px">Crew counts and names come from people (anyone clocked in, officers any time) on the station screen or phone. Nobody is assumed.</p>
   {% endif %}
 
-  <h2>{% if standby.status != 'none' %}Standby{% if standby.status == 'confirmed' %} <span class="s-staffed">· crew confirmed</span>{% else %} <span style="color:var(--yellow)">· crew pending</span>{% endif %}{% else %}In station{% endif %} · {{ in_station|length }}</h2>
-  <div class="small" style="color:var(--text2)">{{ in_station|map(attribute='name')|join(', ') or 'Nobody' }}</div>
+  <div class="section-title">{% if standby.status != 'none' %}Standby · {% if standby.status == 'confirmed' %}<span class="s-staffed">crew confirmed</span>{% else %}<span style="color:var(--yellow)">crew pending</span>{% endif %}{% else %}In station{% endif %} · {{ in_station|length }}</div>
+  <div class="card"><div class="cardbody">{{ in_station|map(attribute='name')|join(', ') or 'Nobody' }}</div></div>
 
-  <h2>What-if check</h2>
-  <p class="lede">Tick who's in station and press Check. Use this to test driver quals and seat rules before anything goes live.</p>
-  <form method="get">
-    <div class="people">
-      {% for m in members %}
-      <label><input type="checkbox" name="m" value="{{ m.id }}" {{ 'checked' if (m.id|string) in picked or (not picked and m.id in on_duty_ids) }}>
-        <span>{{ display_name(m, ranks) }}</span>
-        <span class="muted">{{ 'FF' if m.is_ff }}{{ ' · EMT' if m.is_emt }}{% if quals.get(m.id) %} · DRV {{ quals[m.id]|length }}{% endif %}</span>
-      </label>
-      {% endfor %}
+  <form method="get" class="card">
+    <div class="cardhead"><div><h2>What if</h2><div class="sub">Pick who's in station and check what that staffs. Nothing is saved: use it to test driver quals and seats.</div></div></div>
+    <div class="cardbody">
+      <div class="people">
+        {% for m in members %}
+        <label><input type="checkbox" name="m" value="{{ m.id }}" {{ 'checked' if (m.id|string) in picked or (not picked and m.id in on_duty_ids) }}>
+          <span>{{ display_name(m, ranks) }}</span>
+          <span class="muted">{{ 'FF' if m.is_ff }}{{ ' · EMT' if m.is_emt }}{% if quals.get(m.id) %} · DRV {{ quals[m.id]|length }}{% endif %}</span></label>
+        {% endfor %}
+      </div>
+      {% if whatif %}<div style="margin-top:20px">{{ status(whatif) }}</div>{% endif %}
     </div>
-    <div class="row" style="margin-top:12px">
-      <button class="primary" type="submit">Check</button>
-      <a class="btn" href="{{ url_for('manage.staffing') }}">Clear</a>
-    </div>
+    <div class="cardfoot"><a class="btn ghost" href="{{ url_for('manage.staffing') }}">Reset</a><button class="primary" type="submit">Check</button></div>
   </form>
-  {% if whatif %}<div style="margin-top:16px">{{ status(whatif) }}</div>{% endif %}
 {% endif %}
 {% endblock %}

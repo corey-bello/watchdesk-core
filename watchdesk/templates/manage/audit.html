@@ -1,14 +1,14 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Audit log{% endblock %}
 {% block body %}
-<h1>Audit log</h1>
-<p class="lede">Every login and change, newest first (last 300). Times are UTC.</p>
-<div class="tablewrap">
-<table>
-  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead>
-  <tbody>
-  {% for r in rows %}<tr><td class="mono small">{{ r.ts }}</td><td>{{ r.actor }}</td><td>{{ r.action|replace('_', ' ') }}</td><td class="small">{{ r.detail }}</td></tr>{% endfor %}
-  </tbody>
-</table>
+{{ ui.head('Audit log', 'Every sign-in and change, newest first (last 300). Times are UTC.') }}
+<div class="card">
+  <table class="rt">
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for r in rows %}<tr><td class="mono small nowrap">{{ r.ts[:16] }}</td><td data-l="Who">{{ r.actor }}</td><td data-l="What">{{ r.action|replace('_', ' ')|capitalize }}</td><td class="small muted" data-l="Detail">{{ r.detail }}</td></tr>
+    {% else %}<tr><td colspan="4"><div class="empty">Nothing yet.</div></td></tr>{% endfor %}
+    </tbody>
+  </table>
 </div>
 {% endblock %}

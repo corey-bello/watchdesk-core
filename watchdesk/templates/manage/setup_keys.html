@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Access keys{% endblock %}
+{% block body %}
+{{ ui.head('Access keys', 'Keys let other systems send data in: Node-RED, the radio monitor, the server watchdog.') }}
+{{ ui.new_key_card(new_key) }}
+<div class="card narrow">
+  <div class="cardbody flush">{{ ui.keys_table(input_keys, 'No access keys.') }}</div>
+  <form method="post" class="cardfoot">{{ ui.csrf() }}<input type="hidden" name="action" value="key_new"><input type="hidden" name="scope" value="input">
+    <input name="token_name" placeholder="Name, e.g. Watchdog" style="max-width:260px"><button type="submit">Create key</button></form>
+</div>
+{% endblock %}

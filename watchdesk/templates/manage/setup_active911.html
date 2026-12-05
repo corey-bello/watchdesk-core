@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Active911{% endblock %}
+{% block body %}
+{{ ui.head('Active911', 'New calls arrive two ways. Whichever lands first starts the call; the other is matched to it by CAD number.') }}
+
+<div class="card narrow">
+  <div class="cardbody flush">
+    <table class="rt">
+      <thead><tr><th>Source</th><th>Status</th><th>Last 30 days</th></tr></thead>
+      <tbody>
+        <tr><td><b>Active911</b><span class="sub">Webhook, copied to Watch Desk by Node-RED</span></td>
+          <td data-l="Status">{% if a911.last %}{{ ui.status('ok', 'Receiving') }}<span class="sub">last {{ a911.last[5:16] }} UTC</span>{% else %}{{ ui.status('off', 'Nothing received') }}{% endif %}</td>
+          <td data-l="Last 30 days">{{ a911.n }} call{{ '' if a911.n == 1 else 's' }}</td></tr>
+        <tr><td><b>CAD page email</b><span class="sub">Gmail, label <span class="mono">{{ gmail.clears_box }}</span></span></td>
+          <td data-l="Status">{% if a911.cad_last %}{{ ui.status('ok', 'Receiving') }}<span class="sub">last {{ a911.cad_last[5:16] }} UTC</span>{% elif gmail.enabled %}{{ ui.status('warn', 'Waiting for a page') }}{% else %}{{ ui.status('off', 'Gmail off') }}{% endif %}</td>
+          <td data-l="Last 30 days">{{ a911.cad_n }} call{{ '' if a911.cad_n == 1 else 's' }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="cardfoot"><span class="left">Who was first on each call, and by how much: Transition → Parity.</span></div>
+</div>
+{% endblock %}

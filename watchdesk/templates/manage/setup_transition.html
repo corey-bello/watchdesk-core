@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Transition{% endblock %}
+{% block body %}
+{{ ui.head('Transition', 'Running beside Node-RED until the switch-over is finished. This page goes away afterwards.') }}
+
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}<input type="hidden" name="action" value="roster_source">
+  <div class="cardhead"><div><h2>Who keeps the on-duty list</h2></div></div>
+  <div class="cardbody choices">
+    <label class="choice"><input type="radio" name="roster_source" value="mirror" {{ 'checked' if roster.mode == 'mirror' }}>
+      <div><b>Node-RED</b><span>Watch Desk copies Node-RED's list. Clock buttons are hidden.</span></div></label>
+    <label class="choice"><input type="radio" name="roster_source" value="own" {{ 'checked' if roster.mode == 'own' }}>
+      <div><b>Watch Desk</b><span>Timeclock emails and the clock buttons decide. Node-RED's list is only compared.</span></div></label>
+  </div>
+  <div class="cardbody" style="padding-top:0"><dl class="facts">
+    <dt>Last timeclock email</dt><dd>{% if roster.timeclock %}{{ roster.timeclock.local_time or roster.timeclock.at }} · fob <span class="mono">{{ roster.timeclock.fob }}</span> · {{ roster.timeclock.direction|upper }}{% else %}<span class="muted">None yet. Turn on Gmail.</span>{% endif %}</dd>
+    {% if roster.diff %}<dt>Compared</dt><dd>
+      {% if not roster.diff.only_node_red and not roster.diff.only_watch_desk %}{{ ui.status('ok', 'Same people on duty in both') }}
+      {% else %}
+        {% if roster.diff.only_node_red %}<div>{{ ui.status('warn', 'Only in Node-RED') }} {{ roster.diff.only_node_red|join(', ') }}</div>{% endif %}
+        {% if roster.diff.only_watch_desk %}<div>{{ ui.status('warn', 'Only in Watch Desk') }} {{ roster.diff.only_watch_desk|join(', ') }}</div>{% endif %}
+      {% endif %}<span class="sub muted">{{ roster.diff.at }}</span></dd>{% endif %}
+  </dl></div>
+  <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
+</form>
+
+<div class="card narrow">
+  <div class="cardbody">{{ ui.switch('mirror_enabled', mir.enabled, "Copy Node-RED's on-duty list", 'In Watch Desk mode this only compares.') }}</div>
+  {% if mir.enabled %}<div class="cardfoot" style="justify-content:flex-start">
+    {% if mir.last_error %}{{ ui.status('bad', 'Error') }} <span class="small muted">{{ mir.last_error }}</span>
+    {% elif mir.last_ok %}{{ ui.status('ok', 'Working') }} <span class="small muted">last copy {{ mir.last_ok }}</span>{% else %}{{ ui.status('warn', 'Waiting') }}{% endif %}
+  </div>{% endif %}
+</div>
+
+<form method="post" class="card narrow" autocomplete="off">
+  {{ ui.csrf() }}
+  <div class="cardhead"><h2>Node-RED connection</h2></div>
+  <div class="cardbody fields">
+    <div class="field" style="grid-column:1/-1"><label for="mu">Roster address</label><input id="mu" name="mirror_url" class="mono" value="{{ mir.url }}"></div>
+    <div class="field"><label for="mn">Login</label><input id="mn" name="mirror_user" value="{{ mir.user }}"></div>
+    <div class="field"><label for="mp">Password</label><input id="mp" name="mirror_password" type="password" autocomplete="new-password" placeholder="{{ 'Saved. Leave blank to keep it' if mir.has_password }}"></div>
+    <div class="field"><label for="mi">Copy every</label><div style="display:flex;gap:8px;align-items:center"><input id="mi" type="number" min="5" name="mirror_interval" value="{{ mir.interval }}" style="width:100px"><span class="muted">seconds</span></div></div>
+  </div>
+  <div class="cardfoot"><button type="submit" name="action" value="mirror_now" class="ghost">Save and copy now</button><button class="primary" type="submit" name="action" value="save">Save</button></div>
+</form>
+
+<div class="card narrow">
+  <div class="cardhead"><div><h2>Parity</h2><div class="sub">Node-RED's call posts next to Watch Desk's, call by call, with who was first.</div></div>
+    <a class="btn sm" href="{{ url_for('history.parity') }}">Open</a></div>
+</div>
+{% endblock %}

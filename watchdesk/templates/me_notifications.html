@@ -1,15 +1,15 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}My notifications{% endblock %}
 {% block body %}
-<h1>My notifications</h1>
-<p class="lede">Get pushes on your phone from the Watch Desk app. Active911 is still the dispatch alert: this is for staffing, standby and who's riding.</p>
+{{ ui.head('My notifications', 'Pushes on your phone from the Watch Desk app. Active911 is still the dispatch alert: this is for staffing, standby and who\'s riding.') }}
 
-<div class="card narrowish" id="setup">
-  <h2 style="margin-top:0">This phone</h2>
+<div class="card narrow" id="setup">
+  <div class="cardhead"><h2>This phone</h2></div>
+  <div class="cardbody">
   {% if not secure %}
   <div class="error">Notifications only work over HTTPS. Open Watch Desk at its https:// address (not the station IP) to set up this phone.</div>
   {% endif %}
-  <div id="ios-help" class="note small" style="display:none;margin-bottom:12px">
+  <div id="ios-help" class="callout small" style="display:none;margin-bottom:12px">
     <b>iPhone:</b> first add Watch Desk to your home screen: tap <b>Share</b> → <b>Add to Home Screen</b>, then open it from the home screen icon and come back to this page. iPhones only allow notifications from home-screen apps (iOS 16.4 or newer).
   </div>
   <p id="state" class="small muted">Checking this phone…</p>
@@ -19,25 +19,27 @@
     <button id="disable" class="link" style="display:none">Turn off on this phone</button>
   </div>
   <p id="msg" class="small" style="margin-bottom:0"></p>
+  </div>
 </div>
 
-<form method="post" class="card narrowish" style="margin-top:20px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <h2 style="margin-top:0">What to send me</h2>
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardhead"><div><h2>What to send me</h2><div class="sub">Applies to all your phones.</div></div></div>
+  <div class="cardbody" style="padding-top:6px;padding-bottom:6px">
   {% for k, label, _d in kinds %}
   <label class="check prefrow"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if prefs[k] }}> {{ label }}</label>
   {% endfor %}
-  <button class="primary" type="submit" style="margin-top:12px">Save</button>
-  <p class="muted small" style="margin-bottom:0">Applies to all your phones.</p>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
 </form>
 
 {% if devices %}
-<div class="card narrowish" style="margin-top:20px">
-  <h2 style="margin-top:0">My phones</h2>
-  <table><tbody>{% for d in devices %}<tr>
+<div class="card narrow">
+  <div class="cardhead"><h2>My phones</h2></div>
+  <table class="rt"><tbody>{% for d in devices %}<tr>
     <td>{{ d.label }}<div class="muted small">added {{ d.created_at[:10] }}{% if d.last_ok %} · last push {{ d.last_ok[5:16] }} UTC{% endif %}</div>
       {% if d.last_error %}<div class="small" style="color:var(--red)">{{ d.last_error }}</div>{% endif %}</td>
-    <td style="text-align:right"><form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="device_id" value="{{ d.id }}"><button class="link" name="action" value="remove">Remove</button></form></td>
+    <td class="r actions"><form method="post" class="inline">{{ ui.csrf() }}<input type="hidden" name="device_id" value="{{ d.id }}"><button class="sm ghost" name="action" value="remove">Remove</button></form></td>
   </tr>{% endfor %}</tbody></table>
 </div>
 {% endif %}

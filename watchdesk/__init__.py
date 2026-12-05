@@ -14,7 +14,7 @@ from flask import Flask, g, redirect, request, session, url_for
 
 from . import db
 
-__version__ = "0.17.0"
+__version__ = "0.18.0"
 
 
 def _secret_key(data_dir):
@@ -44,6 +44,25 @@ class FromTunnel:
                 environ["wsgi.url_scheme"] = "https"
             environ["watchdesk.tunnel"] = True
         return self.app(environ, start_response)
+
+
+def connection_dots():
+    """Side-nav status dot per connection: ok / warn / bad (none = off)."""
+    import json as _json
+    from .db import get_setting
+    from . import radio
+    dots = {}
+    if get_setting("gmail_enabled", "") == "1":
+        st = [_json.loads(get_setting(f"gmail_status_{k}", "") or "{}") for k in ("times", "clears")]
+        dots["gmail"] = "bad" if any(s.get("error") for s in st) else ("ok" if all(s.get("connected") for s in st) else "warn")
+    if get_setting("groupme_enabled", "0") == "1":
+        dots["groupme"] = "ok" if get_setting("groupme_staffing_bot", "") and get_setting("groupme_incident_bot", "") else "warn"
+    h = radio.health()["state"]
+    if h != "off":
+        dots["radio"] = {"ok": "ok", "quiet": "warn"}.get(h, "bad")
+    if get_setting("watchdog_url", ""):
+        dots["watchdog"] = "ok"
+    return dots
 
 
 def create_app(test_config=None):
@@ -107,9 +126,13 @@ def create_app(test_config=None):
 
     @app.context_processor
     def inject():
+        from . import nav as nav_mod
         station = db.get_db().execute("SELECT * FROM station WHERE id = 1").fetchone()
+        n = nav_mod.build(g.get("user"))
         return {
             "station": station,
+            "nav": n,
+            "nav_dots": connection_dots() if n["current"] == "setup" else {},
             "user": g.get("user"),
             "csrf_token": auth.csrf_token,
             "role_at_least": auth.role_at_least,

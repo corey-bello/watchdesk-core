@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Phones and screens{% endblock %}
+{% block body %}
+{{ ui.head('Phones and screens', 'How members get the phone app, and links for station TVs.') }}
+{{ ui.new_key_card(new_key) }}
+
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardhead"><div><h2>Phone app</h2><div class="sub">{{ phone.devices }} phone{{ '' if phone.devices == 1 else 's' }} from {{ phone.users }} {{ 'person' if phone.users == 1 else 'people' }} get notifications.</div></div></div>
+  <div class="cardbody">
+    <div class="field"><label for="pu">Public address</label><input id="pu" name="public_url" class="mono" value="{{ phone.public_url }}" placeholder="https://desk.watchroom44.com">
+      <span class="hint">Must be https. Members open it, sign in, add it to the home screen, then turn on notifications.</span></div>
+    {% if phone.qr %}
+    <div style="display:flex;gap:16px;align-items:center;margin-top:16px">
+      <div style="background:#fff;padding:8px;border-radius:6px;width:132px;flex:none">{{ phone.qr|safe }}</div>
+      <div class="small muted">Scan to open the notifications page. Print it for the bay.<br><span class="mono">{{ phone.public_url }}/me/notifications</span></div>
+    </div>
+    {% endif %}
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
+</form>
+
+<div class="card narrow">
+  <div class="cardhead"><div><h2>Station screen links</h2><div class="sub">Read-only, no login. Anyone with the link can see the screen.</div></div></div>
+  <div class="cardbody flush">{{ ui.keys_table(kiosk_keys, 'No station screen links yet.') }}</div>
+  <form method="post" class="cardfoot">{{ ui.csrf() }}<input type="hidden" name="action" value="key_new"><input type="hidden" name="scope" value="kiosk">
+    <input name="token_name" placeholder="Name, e.g. Bay TV" style="max-width:260px"><button type="submit">Create link</button></form>
+</div>
+{% endblock %}

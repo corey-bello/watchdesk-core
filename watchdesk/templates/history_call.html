@@ -1,40 +1,44 @@
-{% extends "base.html" %}
-{% block title %}{{ c.code }} · History{% endblock %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}{{ c.code }} · Calls{% endblock %}
 {% block body %}
-<p><a href="{{ url_for('history.page') }}">← History</a></p>
-<h1>{{ c.code }} <span class="muted" style="font-weight:500">{{ c.description[c.code|length:].strip(' -') if c.description.startswith(c.code) else c.description }}</span></h1>
-<p class="lede">{{ local(c.received_at) }}{% if c.address %} · {{ c.address }}{% endif %}{{ ', ' + c.city if c.city }}{% if c.box %} · Box {{ c.box }}{% endif %}{% if c.cad %} · <span class="mono">{{ c.cad }}</span>{% endif %}</p>
-{% if c.check_text %}<div class="note small" style="white-space:pre-line;margin-bottom:20px">{{ c.check_text }}</div>{% endif %}
+{% set desc = c.description[c.code|length:].strip(' -') if c.description.startswith(c.code) else c.description %}
+<a class="back" href="{{ url_for('history.page') }}">← All calls</a>
+<div class="pagehead"><div><h1>{{ c.code }} <span class="muted" style="font-weight:500">{{ desc }}</span></h1>
+  <p class="lede">{{ local(c.received_at) }}{% if c.address %} · {{ c.address }}{% endif %}{{ ', ' + c.city if c.city }}{% if c.box %} · Box {{ c.box }}{% endif %}{% if c.cad %} · <span class="mono">{{ c.cad }}</span>{% endif %}</p></div></div>
 
-{% if not row.units %}<div class="note">None of our units were on this call.</div>{% endif %}
+{% if c.check_text %}<div class="callout" style="white-space:pre-line">{{ c.check_text }}</div>{% endif %}
+{% if not row.units %}<div class="card"><div class="empty">None of our units were on this call.</div></div>{% endif %}
+
 {% for x in row.units %}
-<div class="card unitcard">
-  <div class="spread">
-    <h2 style="margin:0"><span class="mono">{{ x.unit }}</span> <span class="oc oc-{{ x.outcome or 'open' }}">{{ x.label }}</span>{% if not x.alerted %} <span class="muted small">(not alerted, cleared on this call)</span>{% endif %}</h2>
+<div class="card">
+  <div class="cardhead">
+    <div><h2><span class="mono">{{ x.unit }}</span> <span class="oc oc-{{ x.outcome or 'open' }}">{{ x.label }}</span></h2>
+      {% if not x.alerted %}<div class="sub">Not alerted; cleared on this call</div>{% endif %}</div>
     <div class="mono small muted">{% for k, lbl in [('dispatched','D'), ('enroute','E'), ('arrived','A'), ('cleared','C')] %}{{ lbl }} {{ x.times[k] or '—' }}{{ ' · ' if not loop.last }}{% endfor %}</div>
   </div>
-  {% if x.override %}<p class="small">✎ Corrected by {{ x.by }}{% if x.computed %} (system said {{ outcomes.get(x.computed, x.computed) }}){% endif %}{% if x.note %}: “{{ x.note }}”{% endif %}</p>{% endif %}
-
-  {% if x.crew %}<div class="small" style="margin-top:8px"><b>Crew count:</b> {{ x.crew }}{% if x.crew_by %} <span class="muted">(from {{ x.crew_by }})</span>{% endif %}</div>{% endif %}
-  <div class="small" style="margin:10px 0"><b>Names:</b>
-    {% for p in x.riders %}<span class="rider {{ 'assumed' if p.state != 'confirmed' }}">{{ p.name }}{% if p.seat %} <span class="muted">({{ p.seat }})</span>{% endif %}
-      {% if role_at_least('officer') %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="unit" value="{{ x.unit }}"><input type="hidden" name="member_id" value="{{ p.id }}"><button class="link" name="action" value="rider_remove" title="Remove">✕</button></form>{% endif %}</span>{{ ' ' }}
-    {% else %}<span class="muted">not entered</span>{% endfor %}
+  <div class="cardbody">
+    {% if x.override %}<div class="callout warn small">✎ Corrected by {{ x.by }}{% if x.computed %} (system said {{ outcomes.get(x.computed, x.computed) }}){% endif %}{% if x.note %}: “{{ x.note }}”{% endif %}</div>{% endif %}
+    <dl class="facts">
+      <dt>Crew</dt><dd>{{ x.crew or '—' }}{% if x.crew_by %} <span class="muted small">from {{ x.crew_by }}</span>{% endif %}</dd>
+      <dt>Riders</dt><dd>
+        {% for p in x.riders %}<span class="rider {{ 'assumed' if p.state != 'confirmed' }}">{{ p.name }}{% if p.seat %} <span class="muted">({{ p.seat }})</span>{% endif %}
+          {% if role_at_least('officer') %}<form method="post" class="inline">{{ ui.csrf() }}<input type="hidden" name="unit" value="{{ x.unit }}"><input type="hidden" name="member_id" value="{{ p.id }}"><button class="link" name="action" value="rider_remove" aria-label="Remove {{ p.name }}">✕</button></form>{% endif %}</span>{{ ' ' }}
+        {% else %}<span class="muted">Not entered</span>{% endfor %}</dd>
+    </dl>
   </div>
-
   {% if role_at_least('officer') %}
-  <div class="row edits">
-    <form method="post" class="row">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="unit" value="{{ x.unit }}">
-      <select name="override" style="width:auto"><option value="">From clear times{{ ' (' + outcomes.get(x.computed, x.computed) + ')' if x.computed }}</option>
+  <div class="cardfoot" style="justify-content:flex-start;flex-wrap:wrap;gap:16px">
+    <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      {{ ui.csrf() }}<input type="hidden" name="unit" value="{{ x.unit }}">
+      <select name="override" style="width:auto" aria-label="Outcome"><option value="">From clear times{{ ' (' + outcomes.get(x.computed, x.computed) + ')' if x.computed }}</option>
         {% for k, v in outcomes.items() %}<option value="{{ k }}" {{ 'selected' if x.override == k }}>{{ v }}</option>{% endfor %}</select>
-      <input name="note" placeholder="Note (why)" value="{{ x.note }}" style="width:180px">
-      <button name="action" value="outcome">Set outcome</button>
+      <input name="note" placeholder="Why (note)" value="{{ x.note }}" style="width:170px" aria-label="Note">
+      <button class="sm" name="action" value="outcome">Set outcome</button>
     </form>
-    <form method="post" class="row">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="unit" value="{{ x.unit }}">
-      <select name="member_id" style="width:auto">{% for id, name in members %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
-      <button name="action" value="rider_add">Add rider</button>
+    <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      {{ ui.csrf() }}<input type="hidden" name="unit" value="{{ x.unit }}">
+      <select name="member_id" style="width:auto" aria-label="Rider">{% for id, name in members %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
+      <button class="sm" name="action" value="rider_add">Add rider</button>
     </form>
   </div>
   {% endif %}
@@ -42,7 +46,7 @@
 {% endfor %}
 
 {% if events %}
-<h2>Radio log</h2>
-<div class="tablewrap"><table><tbody>{% for e in events %}<tr><td class="mono small">{{ local(e.ts) }}</td><td class="mono">{{ e.unit }}</td><td>{{ e.status }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="section-title">Radio log</div>
+<div class="card narrow"><table><tbody>{% for e in events %}<tr><td class="mono small">{{ local(e.ts) }}</td><td class="mono">{{ e.unit }}</td><td>{{ e.status|replace('_', ' ') }}</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% endblock %}

@@ -1,50 +1,49 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}{{ unit.code if unit else 'Add unit' }}{% endblock %}
 {% block body %}
-<h1>{{ unit.code if unit else 'Add unit' }}</h1>
-<p class="lede"><a href="{{ url_for('manage.units') }}">← Units</a></p>
+{{ ui.head(unit.code if unit else 'Add unit', back=url_for('manage.units'), back_label='Units') }}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
-<form method="post" class="card" style="max-width:900px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="grid2">
-    <div class="field"><label>Unit code</label>
-      {% if unit %}<div class="mono" style="font-size:20px;font-weight:700;padding-top:6px">{{ unit.code }}</div>
-      {% else %}<input name="code" class="mono" value="{{ request.form.code }}" placeholder="E441" required>{% endif %}</div>
-    <div class="field"><label>Label</label><input name="label" value="{{ request.form.label if error else (unit.label if unit else '') }}" placeholder="Engine"></div>
-    <div class="field"><label>Sort order</label><input type="number" name="sort" value="{{ unit.sort if unit else 0 }}"></div>
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardhead"><h2>Unit</h2></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="u1">Unit code</label>
+      {% if unit %}<div class="mono" style="font-size:18px;font-weight:700;padding:7px 0">{{ unit.code }}</div>
+      {% else %}<input id="u1" name="code" class="mono" value="{{ request.form.code }}" placeholder="E441" required>{% endif %}</div>
+    <div class="field"><label for="u2">Type</label><input id="u2" name="label" value="{{ request.form.label if error else (unit.label if unit else '') }}" placeholder="Engine"></div>
+    <div class="field"><label for="u3">Sort order</label><input id="u3" type="number" name="sort" value="{{ unit.sort if unit else 0 }}"></div>
   </div>
-  <div class="row" style="margin-bottom:18px">
-    <label class="check"><input type="checkbox" name="primary_for_status" value="1" {{ 'checked' if unit and unit.primary_for_status }}> Primary: counts for the station status color</label>
-    <label class="check"><input type="checkbox" name="has_duty_toggle" value="1" {{ 'checked' if unit and unit.has_duty_toggle }}> Has on/off duty toggle</label>
-    {% if unit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if unit.active }}> Shown (untick to hide a retired unit)</label>{% endif %}
+  <div class="cardbody" style="padding-top:0;display:flex;flex-direction:column;gap:14px">
+    <label class="check"><input type="checkbox" name="primary_for_status" value="1" {{ 'checked' if unit and unit.primary_for_status }}> <span>Primary<span class="hint">Counts toward the station status color</span></span></label>
+    <label class="check"><input type="checkbox" name="has_duty_toggle" value="1" {{ 'checked' if unit and unit.has_duty_toggle }}> <span>Can be put off duty<span class="hint">Shows the duty control on Units and the station screen</span></span></label>
+    {% if unit %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if unit.active }}> <span>Shown<span class="hint">Untick to hide a retired unit everywhere</span></span></label>{% endif %}
   </div>
 
-  <h2 style="margin-top:0">Seats</h2>
-  <p class="muted small" style="margin-top:0">Required seats are the standard crew. Driver seats need a driver qual on this unit. Call categories can change the crew per call type later.</p>
-  <table id="seats">
-    <thead><tr><th>Seat name</th><th>Kind</th><th>Required</th><th>Who can sit there</th><th></th></tr></thead>
+  <div class="cardhead" style="border-top:1px solid var(--line)"><div><h2>Seats</h2><div class="sub">Required seats are the standard crew. Driver seats need a driver qual on this unit.</div></div>
+    <button type="button" class="sm ghost" id="addseat">Add seat</button></div>
+  <div class="cardbody flush">
+  <table id="seats" class="rt">
+    <thead><tr><th>Seat</th><th>Kind</th><th>Required</th><th>Who can sit there</th><th></th></tr></thead>
     <tbody>
     {% set rows = seats if seats else [
       {'name':'Driver','kind':'driver','required':1,'crew_roles':'any'},
       {'name':'Crew','kind':'crew','required':1,'crew_roles':'any'}] %}
     {% for s in rows %}
     <tr>
-      <td><input name="seat_name" value="{{ s.name }}"></td>
-      <td><select name="seat_kind"><option value="driver" {{ 'selected' if s.kind=='driver' }}>Driver</option><option value="crew" {{ 'selected' if s.kind=='crew' }}>Crew</option></select></td>
-      <td><select name="seat_required"><option value="1" {{ 'selected' if s.required }}>Required</option><option value="0" {{ 'selected' if not s.required }}>Optional</option></select></td>
-      <td><select name="seat_roles">
+      <td><input name="seat_name" value="{{ s.name }}" aria-label="Seat name"></td>
+      <td data-l="Kind"><select name="seat_kind"><option value="driver" {{ 'selected' if s.kind=='driver' }}>Driver</option><option value="crew" {{ 'selected' if s.kind=='crew' }}>Crew</option></select></td>
+      <td data-l="Required"><select name="seat_required"><option value="1" {{ 'selected' if s.required }}>Required</option><option value="0" {{ 'selected' if not s.required }}>Optional</option></select></td>
+      <td data-l="Who can sit there"><select name="seat_roles">
         {% for val, lbl in [('any','Anyone'), ('ff','Firefighter'), ('emt','EMT'), ('ff_or_emt','FF or EMT')] %}
         <option value="{{ val }}" {{ 'selected' if s.crew_roles == val }}>{{ lbl }}</option>{% endfor %}
       </select></td>
-      <td><button type="button" class="link" onclick="this.closest('tr').remove()">Remove</button></td>
+      <td class="r actions"><button type="button" class="sm ghost" onclick="this.closest('tr').remove()">Remove</button></td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
-  <div class="row" style="margin-top:12px">
-    <button type="button" id="addseat">Add seat</button>
-    <button class="primary" type="submit">Save unit</button>
   </div>
+  <div class="cardfoot"><a class="btn ghost" href="{{ url_for('manage.units') }}">Cancel</a><button class="primary" type="submit">{{ 'Save' if unit else 'Add unit' }}</button></div>
 </form>
 {% endblock %}
 {% block scripts %}

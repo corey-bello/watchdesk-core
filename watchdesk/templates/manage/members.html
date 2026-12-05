@@ -1,55 +1,47 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Members{% endblock %}
 {% block body %}
-<div class="spread">
-  <div>
-    <h1>Members</h1>
-    <p class="lede" style="margin:0">Tick a box to give someone a driver qual on that unit. It saves right away.</p>
-  </div>
-  <div class="row">
-    {% if show == 'active' %}<a class="btn" href="?show=all">Show inactive too</a>{% else %}<a class="btn" href="?">Active only</a>{% endif %}
-    <a class="btn primary" href="{{ url_for('manage.member_edit') }}">Add member</a>
-  </div>
-</div>
+{% call ui.head('Members', 'Tap a unit to give or take away a driver qual. Changes save right away.') %}
+  {% if show == 'active' %}<a class="btn ghost" href="?show=all">Show inactive</a>{% else %}<a class="btn ghost" href="?">Hide inactive</a>{% endif %}
+  <a class="btn primary" href="{{ url_for('manage.member_edit') }}">Add member</a>
+{% endcall %}
+<div class="card">
 {% if not rows %}
-  <div class="note">No members yet. {% if role_at_least('admin') %}<a href="{{ url_for('manage.roster_import') }}">Import the roster</a> or add people one at a time.{% endif %}</div>
+  <div class="empty">No members yet.{% if role_at_least('admin') %} <a href="{{ url_for('manage.roster_import') }}">Import the roster</a> or add people one at a time.{% endif %}</div>
 {% else %}
-<div class="tablewrap">
-<table class="quals">
-  <thead><tr>
-    <th>Name</th><th>LOSAP</th><th>Fobs</th><th>FF</th><th>EMT</th>
-    {% for u in units %}<th class="c" title="Driver qual">{{ u.code }}</th>{% endfor %}
-    <th></th>
-  </tr></thead>
-  <tbody>
-  {% for m in rows %}
-  <tr class="{{ 'dim' if not m.active }}">
-    <td><b>{{ display_name(m, ranks) }}</b>{% if not m.active %} <span class="tag outline">INACTIVE</span>{% endif %}</td>
-    <td class="mono">{{ m.losap or '' }}</td>
-    <td class="mono small muted">{{ fobs.get(m.id, [])|join(', ') }}</td>
-    <td>{{ '✓' if m.is_ff }}</td>
-    <td>{{ '✓' if m.is_emt }}</td>
-    {% for u in units %}
-    <td class="c"><input type="checkbox" aria-label="{{ m.first }} {{ m.last }} drives {{ u.code }}"
-         data-m="{{ m.id }}" data-u="{{ u.code }}" {{ 'checked' if u.code in quals.get(m.id, ()) }}></td>
+  <table class="rt">
+    <thead><tr><th>Name</th><th>LOSAP</th><th>Roles</th><th>Drives</th><th></th></tr></thead>
+    <tbody>
+    {% for m in rows %}
+    <tr class="{{ 'dim' if not m.active }}">
+      <td><a class="rowlink" href="{{ url_for('manage.member_edit', mid=m.id) }}">{{ display_name(m, ranks) }}</a>
+        {% if not m.active %} <span class="badge outline">Inactive</span>{% endif %}
+        {% if fobs.get(m.id) %}<span class="sub mono">Fob {{ fobs.get(m.id)|join(', ') }}</span>{% endif %}</td>
+      <td class="mono" data-l="LOSAP">{{ m.losap or '—' }}</td>
+      <td data-l="Roles" class="nowrap">{% if m.is_ff %}<span class="badge">FF</span> {% endif %}{% if m.is_emt %}<span class="badge">EMT</span>{% endif %}{% if not m.is_ff and not m.is_emt %}<span class="muted">—</span>{% endif %}</td>
+      <td data-l="Drives"><div class="chips">
+        {% for u in units %}<button type="button" class="chip {{ 'on' if u.code in quals.get(m.id, ()) }}" data-m="{{ m.id }}" data-u="{{ u.code }}"
+          aria-pressed="{{ 'true' if u.code in quals.get(m.id, ()) else 'false' }}" aria-label="{{ m.first }} {{ m.last }} drives {{ u.code }}">{{ u.code }}</button>{% endfor %}
+      </div></td>
+      <td class="r actions"><a class="btn sm ghost" href="{{ url_for('manage.member_edit', mid=m.id) }}">Edit</a></td>
+    </tr>
     {% endfor %}
-    <td><a href="{{ url_for('manage.member_edit', mid=m.id) }}">Edit</a></td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-<p class="muted small">{{ rows|length }} members. Column headers are driver quals per unit.</p>
+    </tbody>
+  </table>
+  <div class="cardfoot"><span class="left">{{ rows|length }} member{{ '' if rows|length == 1 else 's' }}</span></div>
 {% endif %}
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
-document.querySelectorAll('table.quals input[type=checkbox]').forEach(function (cb) {
-  cb.addEventListener('change', function () {
-    cb.disabled = true;
-    wdPost('/manage/members/' + cb.dataset.m + '/qual', { unit: cb.dataset.u, on: cb.checked })
-      .catch(function (e) { cb.checked = !cb.checked; alert(e.message); })
-      .finally(function () { cb.disabled = false; });
+document.querySelectorAll('.chip[data-m]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var on = !b.classList.contains('on');
+    b.disabled = true;
+    wdPost('/manage/members/' + b.dataset.m + '/qual', { unit: b.dataset.u, on: on })
+      .then(function () { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); wdToast(b.dataset.u + (on ? ' qual added' : ' qual removed')); })
+      .catch(function (e) { wdToast(e.message, true); })
+      .finally(function () { b.disabled = false; });
   });
 });
 </script>

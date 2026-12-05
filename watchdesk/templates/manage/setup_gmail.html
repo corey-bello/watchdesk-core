@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Gmail{% endblock %}
+{% block body %}
+{{ ui.head('Gmail', 'Timeclock swipes, CAD pages and clear times arrive by email. Watch Desk reads them the moment they land. It never marks mail read or moves it.') }}
+
+{% set st = gmail.status %}
+<div class="card narrow">
+  <div class="cardbody">
+    {% if gmail.user and gmail.password_set %}
+      {{ ui.switch('gmail_enabled', gmail.enabled, 'Read Gmail', 'Off disconnects. Your settings are kept.', reload=True) }}
+    {% else %}
+      <div class="switchrow"><div class="what"><b>Read Gmail</b><span>Enter the account below first.</span></div>{{ ui.status('off', 'Not set up') }}</div>
+    {% endif %}
+  </div>
+  {% if gmail.enabled %}
+  <div class="cardbody flush">
+    <table class="rt">
+      <thead><tr><th>Label</th><th>Connection</th><th>Last email</th></tr></thead>
+      <tbody>{% for key, label, box in (('times', 'Timeclock', gmail.times_box), ('clears', 'CAD pages and clears', gmail.clears_box)) %}{% set s = st[key] %}<tr>
+        <td><b>{{ label }}</b><span class="sub mono">{{ box }}</span></td>
+        <td data-l="Connection">{% if s.error %}{{ ui.status('bad', 'Error') }}<span class="sub">{{ s.error }}</span>
+          {% elif s.connected %}{{ ui.status('ok', 'Connected') }}<span class="sub">since {{ s.connected[5:16] }} UTC</span>
+          {% else %}{{ ui.status('warn', 'Connecting…') }}{% endif %}</td>
+        <td data-l="Last email">{% if s.last_email %}{{ s.last_email[5:16] }} UTC{% if s.last_lag is not none %} <span class="badge outline">{{ s.last_lag }} s</span>{% endif %}<span class="sub">{{ s.last_result }}</span>{% else %}<span class="muted">None yet</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<form method="post" class="card narrow" autocomplete="off">
+  {{ ui.csrf() }}{% if not (gmail.user and gmail.password_set) %}<input type="hidden" name="gmail_enabled" value="1">{% endif %}
+  <div class="cardhead"><div><h2>Account</h2><div class="sub">Use an app password made just for Watch Desk, so it can be revoked on its own.</div></div></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="gu">Gmail address</label><input id="gu" name="gmail_user" type="email" value="{{ gmail.user }}" autocapitalize="off"></div>
+    <div class="field"><label for="gp">App password</label>
+      <input id="gp" name="gmail_password" type="password" autocomplete="new-password" placeholder="{{ 'Saved. Leave blank to keep it' if gmail.password_set else '16 letters from Google' }}">
+      <span class="hint">Make one at <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a></span></div>
+    <div class="field"><label for="gt">Timeclock label</label><input id="gt" name="gmail_times_box" value="{{ gmail.times_box }}"></div>
+    <div class="field"><label for="gc">CAD and clears label</label><input id="gc" name="gmail_clears_box" value="{{ gmail.clears_box }}"></div>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">{{ 'Save' if gmail.user and gmail.password_set else 'Save and connect' }}</button></div>
+</form>
+{% endblock %}

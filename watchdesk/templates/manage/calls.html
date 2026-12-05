@@ -1,46 +1,48 @@
-{% extends "base.html" %}
-{% block title %}Calls{% endblock %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Dispatch log{% endblock %}
 {% block body %}
-<h1>Calls</h1>
-<p class="lede">Active911 alerts copied from the old system, and what this system posted. Compare with the real incident group. Times are UTC.</p>
+{{ ui.head('Dispatch log', 'Every page that came in, and what Watch Desk posted for it. Times are UTC.') }}
+
 {% if role_at_least('officer') %}
-<form method="post" action="{{ url_for('manage.test_call') }}" class="card" style="margin-bottom:20px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <b>Test call</b> <span class="muted small">Runs the real path: direct check, post to the (test) incident group, crews, call mode on the station screen.</span>
-  <div class="row" style="margin-top:12px;align-items:flex-end">
-    <div><label>Call type</label><select name="code" style="width:auto">
+<form method="post" action="{{ url_for('manage.test_call') }}" class="card">
+  {{ ui.csrf() }}
+  <div class="cardhead"><div><h2>Test call</h2><div class="sub">Runs the real path: direct check, post to the incident group, crews, call view on the station screen.</div></div></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="t1">Call type</label><select id="t1" name="code">
       {% for c, lbl in [('TRBRD','TRBRD · Medical'), ('CARREST','CARREST · Cardiac arrest'), ('SFRESD','SFRESD · Structure fire'), ('FIREARESD','FIREARESD · Fire alarm'), ('MVCINJ','MVCINJ · MVC'), ('BRUSHS','BRUSHS · Brush'), ('VFIRE','VFIRE · Vehicle fire')] %}
       <option value="{{ c }}">{{ lbl }}</option>{% endfor %}</select></div>
-    <div><label>Units alerted</label><div class="row">{% for u in units %}<label class="check"><input type="checkbox" name="units" value="{{ u.code }}" {{ 'checked' if u.code == 'E441' }}> <span class="mono">{{ u.code }}</span></label>{% endfor %}</div></div>
-    <div style="min-width:200px;flex:1"><label>Address</label><input name="address" value="2029 MONKTON RD"></div>
-    <div style="min-width:160px"><label>Town</label><input name="town" value="Monkton, MD"></div>
-    <button class="primary" type="submit">Send test call</button>
-    {% if has_tests %}<button class="danger" type="submit" name="action" value="clear">Clear test calls</button>{% endif %}
+    <div class="field"><label for="t3">Address</label><input id="t3" name="address" value="2029 MONKTON RD"></div>
+    <div class="field"><label for="t4">Town</label><input id="t4" name="town" value="Monkton, MD"></div>
+    <div class="field" style="grid-column:1/-1"><span class="label">Units alerted</span>
+      <div style="display:flex;gap:10px 20px;flex-wrap:wrap">{% for u in units %}<label class="check"><input type="checkbox" name="units" value="{{ u.code }}" {{ 'checked' if u.code == 'E441' }}> <span class="mono">{{ u.code }}</span></label>{% endfor %}</div></div>
   </div>
+  <div class="cardfoot">
+    {% if has_tests %}<button class="ghost" type="submit" name="action" value="clear" style="margin-right:auto">Clear test calls</button>{% endif %}
+    <button class="primary" type="submit">Send test call</button></div>
 </form>
 {% endif %}
-{% if not rows %}<div class="note">No calls yet. They show up here once Node-RED sends a copy of each Active911 alert.</div>{% else %}
-<div class="tablewrap">
-<table>
-  <thead><tr><th>When</th><th>Box</th><th>Call</th><th>Address</th><th>Our units</th><th>Responded</th><th>Posted</th></tr></thead>
-  <tbody>
-  {% for c in rows %}
-  <tr>
-    <td class="mono small">{{ c.received_at[5:16] }}</td>
-    <td class="mono">{{ c.box or '' }}</td>
-    <td><b>{{ c.code }}</b><div class="muted small">{{ c.description[:60] }}</div></td>
-    <td>{{ c.address }}<div class="muted small">{{ c.city }}</div></td>
-    <td class="mono">{{ loads(c.our_units)|join(', ') or ('' if loads(c.ghost_units) else '—') }}{% if loads(c.ghost_units) %}<div class="muted small">👻 {{ loads(c.ghost_units)|join(', ') }}</div>{% endif %}</td>
-    <td class="mono">{% set rs = responded.get(c.id, []) %}{% set went = rs|selectattr(1, 'in', ['responded', 'cancelled_enroute'])|list %}
-      {% if not rs %}<span class="muted">—</span>
-      {% elif went %}{% for u, o in rs %}{% if o == 'responded' %}<b>{{ u }}</b>{% elif o == 'cancelled_enroute' %}<b>{{ u }}</b> <span class="muted small">cxl enroute</span>{% else %}<span class="muted small">{{ u }} cxl</span>{% endif %}{{ ' ' }}{% endfor %}
-      {% elif rs|selectattr(1, 'equalto', 'no_response')|list %}<span style="color:var(--red);font-weight:700">No response</span>
-      {% else %}<span class="muted">Cancelled</span>{% endif %}</td>
-    <td class="small" style="white-space:pre-line">{{ c.check_text or 'Not ours: nothing posted' }}</td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
+
+<div class="card">
+{% if not rows %}<div class="empty">No pages yet.</div>{% else %}
+  <table class="rt">
+    <thead><tr><th>When</th><th>Call</th><th>Address</th><th>Our units</th><th>Outcome</th><th>Posted</th></tr></thead>
+    <tbody>
+    {% for c in rows %}
+    <tr>
+      <td class="mono small nowrap">{{ c.received_at[5:16] }}{% if c.a911_id and c.a911_id.startswith('test-') %} <span class="badge outline">Test</span>{% endif %}{% if c.box %}<span class="sub">Box {{ c.box }}</span>{% endif %}</td>
+      <td data-l="Call"><b>{{ c.code }}</b><span class="sub">{{ c.description[:60] }}</span></td>
+      <td data-l="Address">{{ c.address }}<span class="sub">{{ c.city }}</span></td>
+      <td class="mono" data-l="Our units">{{ loads(c.our_units)|join(', ') or ('' if loads(c.ghost_units) else '—') }}{% if loads(c.ghost_units) %}<span class="sub">👻 {{ loads(c.ghost_units)|join(', ') }}</span>{% endif %}</td>
+      <td data-l="Outcome">{% set rs = responded.get(c.id, []) %}{% set went = rs|selectattr(1, 'in', ['responded', 'cancelled_enroute'])|list %}
+        {% if not rs %}<span class="muted">—</span>
+        {% elif went %}{% for u, o in rs %}{% if o == 'responded' %}<span class="oc oc-responded">{{ u }}</span>{% elif o == 'cancelled_enroute' %}<span class="oc oc-cancelled_enroute">{{ u }} cxl enroute</span>{% else %}<span class="oc oc-cxl">{{ u }} cxl</span>{% endif %}{% endfor %}
+        {% elif rs|selectattr(1, 'equalto', 'no_response')|list %}<span class="oc oc-no_response">No response</span>
+        {% else %}<span class="oc oc-cancelled">Cancelled</span>{% endif %}</td>
+      <td class="small" data-l="Posted" style="white-space:pre-line">{{ c.check_text or 'Not ours: nothing posted' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
 {% endif %}
+</div>
 {% endblock %}

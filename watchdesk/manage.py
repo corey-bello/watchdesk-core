@@ -619,9 +619,11 @@ def users():
             elif action == "role" and f.get("role") in ROLES:
                 db.execute("UPDATE users SET role = ? WHERE id = ?", (f["role"], uid))
                 audit(actor(), "user_role", f"{target['username']} → {f['role']}")
+                flash(f"{target['username']} is now {f['role']}.")
             elif action == "member":
                 db.execute("UPDATE users SET member_id = ? WHERE id = ?", (f.get("member_id") or None, uid))
                 audit(actor(), "user_member_link", target["username"])
+                flash(f"Saved {target['username']}'s member link.")
             elif action == "delete" and target["id"] != g.user["id"]:
                 db.execute("DELETE FROM users WHERE id = ?", (uid,))
                 audit(actor(), "user_deleted", target["username"])
@@ -629,6 +631,7 @@ def users():
             elif action in ("disable", "enable"):
                 db.execute("UPDATE users SET active = ? WHERE id = ?", (int(action == "enable"), uid))
                 audit(actor(), "user_" + action + "d", target["username"])
+                flash(f"{target['username']} {'can log in again' if action == 'enable' else 'can no longer log in'}.")
             elif action == "reset":
                 pw = temp_password()
                 db.execute("UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE id = ?",
@@ -757,136 +760,220 @@ def roster_import():
                            units=units, existing=existing)
 
 
-# ---------------------------------------------------------------- integrations
+# ---------------------------------------------------------------- setup: connections and access
+# Each Setup page saves only its own settings. Feature on/off switches save on their own (settings_switch).
 
-@bp.route("/manage/integrations", methods=["GET", "POST"])
+SETUP_PAGES = ("gmail", "groupme", "active911", "radio", "watchdog", "phones", "keys", "transition")
+SWITCHES = {   # setting -> (label for the toast, audit action)
+    "gmail_enabled": "Reading Gmail",
+    "groupme_enabled": "Sending to GroupMe",
+    "radio_enabled": "Reading unit status from the radio",
+    "mirror_enabled": "Copying Node-RED's on-duty list",
+}
+
+
+@bp.route("/manage/settings/switch", methods=["POST"])
 @login_required("admin")
-def integrations():
+def settings_switch():
+    from .auth import check_csrf
+    check_csrf()
+    data = request.get_json(silent=True) or {}
+    key = data.get("key")
+    if key not in SWITCHES:
+        abort(400)
+    on = bool(data.get("on"))
+    set_setting(key, "1" if on else "0")
+    audit(actor(), "switch", f"{key} {'on' if on else 'off'}")
+    get_db().commit()
+    return jsonify(ok=True, detail=f"{SWITCHES[key]}: {'on' if on else 'off'}")
+
+
+def _new_key(scope, name):
+    from .api import hash_token
     db = get_db()
-    if request.method == "POST":
-        f = request.form
-        if f.get("action") in ("token_new", "token_revoke"):
-            from .api import hash_token
-            if f["action"] == "token_new":
-                scope = "kiosk" if f.get("scope") == "kiosk" else "input"
-                name = f.get("token_name", "").strip() or ("Station screen" if scope == "kiosk" else "Input")
-                raw = "wd_" + secrets.token_urlsafe(32)
-                db.execute("INSERT INTO api_tokens (name, token_hash, scope, created_by) VALUES (?,?,?,?)",
-                           (name, hash_token(raw), scope, actor()))
-                audit(actor(), "token_created", name)
-                db.commit()
-                return render_template("manage/integrations.html", **{**_integrations_ctx(), "new_token": (name, raw, scope)})
-            db.execute("UPDATE api_tokens SET revoked = 1 WHERE id = ?", (int(f.get("tid", 0)),))
-            audit(actor(), "token_revoked", f.get("tid", ""))
-            db.commit()
-            flash("Token revoked.")
-            return redirect(url_for("manage.integrations"))
-        if f.get("action") == "gmail":
-            set_setting("gmail_enabled", "1" if f.get("gmail_enabled") else "0")
-            set_setting("gmail_user", f.get("gmail_user", "").strip())
-            set_setting("gmail_times_box", f.get("gmail_times_box", "").strip() or "Times")
-            set_setting("gmail_clears_box", f.get("gmail_clears_box", "").strip() or "ClearTimesfromCM")
-            if f.get("gmail_password", "").strip():
-                set_setting("gmail_password", f["gmail_password"].replace(" ", "").strip())   # app passwords show with spaces
-            audit(actor(), "gmail", "on" if f.get("gmail_enabled") else "off")
-            db.commit()
-            flash("Gmail settings saved. Watch Desk connects within 15 seconds; status shows below.")
-            return redirect(url_for("manage.integrations"))
-        if f.get("action") == "roster_source":
+    raw = "wd_" + secrets.token_urlsafe(32)
+    name = name.strip() or ("Station screen" if scope == "kiosk" else "Input key")
+    db.execute("INSERT INTO api_tokens (name, token_hash, scope, created_by) VALUES (?,?,?,?)",
+               (name, hash_token(raw), scope, actor()))
+    audit(actor(), "token_created", name)
+    db.commit()
+    return (name, raw, scope)
+
+
+def _save_setup(page, f):
+    """Apply one Setup page's form. Returns (flash text, new key or None)."""
+    db = get_db()
+    action = f.get("action", "save")
+    if action == "key_new":
+        scope = "kiosk" if f.get("scope") == "kiosk" else "input"
+        return None, _new_key(scope, f.get("token_name", ""))
+    if action == "key_revoke":
+        db.execute("UPDATE api_tokens SET revoked = 1 WHERE id = ?", (int(f.get("tid", 0)),))
+        audit(actor(), "token_revoked", f.get("tid", ""))
+        db.commit()
+        return "Revoked. Anything using it stops working now.", None
+    if page == "gmail":
+        set_setting("gmail_user", f.get("gmail_user", "").strip())
+        set_setting("gmail_times_box", f.get("gmail_times_box", "").strip() or "Times")
+        set_setting("gmail_clears_box", f.get("gmail_clears_box", "").strip() or "ClearTimesfromCM")
+        if f.get("gmail_password", "").strip():
+            set_setting("gmail_password", f["gmail_password"].replace(" ", "").strip())   # app passwords show with spaces
+        if "gmail_enabled" in f:   # first-time setup form turns it on in the same step
+            set_setting("gmail_enabled", "1")
+        audit(actor(), "gmail_saved", f.get("gmail_user", ""))
+        db.commit()
+        return "Gmail settings saved. Watch Desk connects within 15 seconds.", None
+    if page == "groupme":
+        if "groupme_enabled" in f:
+            set_setting("groupme_enabled", "1" if f.get("groupme_enabled") else "0")
+        for k in ("groupme_staffing_bot", "groupme_incident_bot", "groupme_prefix"):
+            if k in f:
+                set_setting(k, f.get(k, "").strip())
+        audit(actor(), "groupme_saved", "")
+        db.commit()
+        if action in ("test_staffing", "test_incident"):
+            kind = "test" if action == "test_staffing" else "test_incident"
+            group = "staffing" if kind == "test" else "incident"
+            ok, detail = notify.send(kind, f"Watch Desk test message to the {group} group (sent by {actor()}). Ignore.", wait=True)
+            return ("Sent. Check GroupMe. " if ok else "Not sent: ") + detail, None
+        return "Saved.", None
+    if page == "radio":
+        set_setting("radio_url", f.get("radio_url", "").strip())
+        set_setting("radio_quiet_min", str(max(10, int(f.get("radio_quiet_min") or 60))))
+        audit(actor(), "radio_saved", "")
+        db.commit()
+        return "Saved.", None
+    if page == "watchdog":
+        set_setting("watchdog_url", f.get("watchdog_url", "").strip())
+        audit(actor(), "watchdog_saved", "")
+        db.commit()
+        return "Saved.", None
+    if page == "phones":
+        url = f.get("public_url", "").strip().rstrip("/")
+        if url and not url.startswith("https://"):
+            return "The public address must start with https://", None
+        set_setting("public_url", url)
+        audit(actor(), "public_url_set", url or "(none)")
+        db.commit()
+        return "Saved.", None
+    if page == "transition":
+        if action == "roster_source":
             val = "own" if f.get("roster_source") == "own" else "mirror"
             set_setting("roster_source", val)
             audit(actor(), "roster_source", val)
             db.commit()
-            flash("Watch Desk now keeps its own on-duty list. Node-RED's is only compared." if val == "own"
-                  else "Watch Desk copies Node-RED's on-duty list again.")
-            return redirect(url_for("manage.integrations"))
-        if f.get("action") == "public_url":
-            url = f.get("public_url", "").strip().rstrip("/")
-            if url and not url.startswith("https://"):
-                flash("The public address must start with https://")
-            else:
-                set_setting("public_url", url)
-                audit(actor(), "public_url_set", url or "(none)")
-                db.commit()
-                flash("Saved.")
-            return redirect(url_for("manage.integrations"))
-        set_setting("groupme_enabled", "1" if f.get("groupme_enabled") else "0")
-        for k in ("groupme_staffing_bot", "groupme_incident_bot", "groupme_prefix"):
-            set_setting(k, f.get(k, "").strip())
-        set_setting("mirror_enabled", "1" if f.get("mirror_enabled") else "0")
+            return ("Watch Desk now keeps its own on-duty list. Node-RED's is only compared." if val == "own"
+                    else "Watch Desk copies Node-RED's on-duty list again."), None
         set_setting("mirror_url", f.get("mirror_url", "").strip())
         set_setting("mirror_interval", str(max(5, int(f.get("mirror_interval") or 15))))
         set_setting("mirror_user", f.get("mirror_user", "").strip())
-        set_setting("radio_enabled", "1" if f.get("radio_enabled") else "0")
-        set_setting("radio_url", f.get("radio_url", "").strip())
-        set_setting("radio_quiet_min", str(max(10, int(f.get("radio_quiet_min") or 60))))
-        if "watchdog_url" in f:
-            set_setting("watchdog_url", f.get("watchdog_url", "").strip())
         if f.get("mirror_password"):  # blank = keep the saved one
             set_setting("mirror_password", f["mirror_password"])
-        audit(actor(), "integrations_saved", "GroupMe, mirror")
-        action = f.get("action", "save")
+        audit(actor(), "mirror_saved", "")
+        db.commit()
         if action == "mirror_now":
-            db.commit()
             try:
                 url = f.get("mirror_url", "").strip()
                 changes = mirror.sync(db, url) if url else None
+                db.commit()
                 if changes is None:
-                    flash("Enter the old system's roster URL first.")
-                else:
-                    flash(f"Synced: {changes['on_duty']} on duty in the old system. "
-                          f"In: {', '.join(changes['in']) or 'none'}. Out: {', '.join(changes['out']) or 'none'}."
-                          + (f" Not found here (fob not in roster): {', '.join(changes['unknown'])}." if changes['unknown'] else ""))
+                    return "Enter Node-RED's roster address first.", None
+                return (f"Copied: {changes['on_duty']} on duty in Node-RED. In: {', '.join(changes['in']) or 'none'}. "
+                        f"Out: {', '.join(changes['out']) or 'none'}."
+                        + (f" Fob not on the roster: {', '.join(changes['unknown'])}." if changes['unknown'] else "")), None
             except Exception as e:
-                flash(f"Couldn't reach the old system: {e}")
-            db.commit()
-            return redirect(url_for("manage.integrations"))
-        if action in ("test_staffing", "test_incident"):
-            kind = "test" if action == "test_staffing" else "test_incident"
-            group = "staffing" if kind == "test" else "incident"
-            ok, detail = notify.send(kind, f"Watch Desk test message to the {group} group "
-                                     f"(sent by {actor()}). Ignore.", wait=True)
-            flash(("Sent. Check GroupMe. " if ok else "Not sent: ") + detail)
-        else:
-            flash("Saved.")
-        db.commit()
-        return redirect(url_for("manage.integrations"))
-    return render_template("manage/integrations.html", **_integrations_ctx())
+                return f"Couldn't reach Node-RED: {e}", None
+        return "Saved.", None
+    return "Saved.", None
 
 
-def _integrations_ctx():
-    mir = {k: get_setting("mirror_" + k, d) for k, d in
-           (("enabled", "0"), ("url", "http://192.168.1.130:1880/api/ops/roster"),
-            ("interval", "15"), ("last_ok", ""), ("last_error", ""), ("user", ""))}
-    mir["has_password"] = bool(get_setting("mirror_password", ""))
-    mir["push_last"] = get_setting("push_last", "")
-    mir["radio_enabled"] = get_setting("radio_enabled", "0")
-    mir["radio_url"] = get_setting("radio_url", "http://192.168.1.111:5050/api/unit_status")
-    mir["radio_error"] = get_setting("radio_last_error", "")
-    from . import radio as radio_mod
+@bp.route("/manage/setup/<page>", methods=["GET", "POST"])
+@login_required("admin")
+def setup(page):
+    if page not in SETUP_PAGES:
+        abort(404)
+    new_key = None
+    if request.method == "POST":
+        text, new_key = _save_setup(page, request.form)
+        if new_key is None:
+            if text:
+                flash(text)
+            return redirect(url_for("manage.setup", page=page))
+    return render_template(f"manage/setup_{page}.html", page=page, new_key=new_key, **_setup_ctx())
+
+
+@bp.route("/manage/integrations", methods=["GET", "POST"])
+@login_required("admin")
+def integrations():
+    """Old address. GET goes to Setup; POST still accepts the old all-in-one form (scripts, tests)."""
+    if request.method == "GET":
+        return redirect(url_for("manage.setup", page="gmail"))
+    f = request.form
+    action = f.get("action", "save")
+    if action == "token_new":
+        key = _new_key("kiosk" if f.get("scope") == "kiosk" else "input", f.get("token_name", ""))
+        return render_template("manage/setup_keys.html", page="keys", new_key=key, **_setup_ctx())
+    if action == "token_revoke":
+        _save_setup("keys", {"action": "key_revoke", "tid": f.get("tid", 0)})
+        return redirect(url_for("manage.setup", page="keys"))
+    if action == "gmail":
+        set_setting("gmail_enabled", "1" if f.get("gmail_enabled") else "0")
+        flash(_save_setup("gmail", {k: v for k, v in f.items() if k != "gmail_enabled"})[0])
+        return redirect(url_for("manage.setup", page="gmail"))
+    if action == "roster_source":
+        flash(_save_setup("transition", f)[0])
+        return redirect(url_for("manage.setup", page="transition"))
+    if action == "public_url":
+        flash(_save_setup("phones", f)[0])
+        return redirect(url_for("manage.setup", page="phones"))
+    # The old single form: GroupMe + Node-RED roster + radio + watchdog together.
+    set_setting("groupme_enabled", "1" if f.get("groupme_enabled") else "0")
+    set_setting("mirror_enabled", "1" if f.get("mirror_enabled") else "0")
+    set_setting("radio_enabled", "1" if f.get("radio_enabled") else "0")
+    _save_setup("groupme", {k: f.get(k, "") for k in ("groupme_staffing_bot", "groupme_incident_bot", "groupme_prefix")})
+    if "radio_url" in f:
+        _save_setup("radio", f)
+    if "watchdog_url" in f:
+        _save_setup("watchdog", f)
+    text, _ = _save_setup("transition", {**f, "action": "mirror_now" if action == "mirror_now" else "save"}) \
+        if "mirror_url" in f else ("Saved.", None)
+    if action in ("test_staffing", "test_incident"):
+        text, _ = _save_setup("groupme", {"action": action})
+    flash(text)
+    return redirect(url_for("manage.setup", page="groupme"))
+
+
+def _setup_ctx():
+    from . import radio as radio_mod, clock as clock_mod, gmail as gmail_mod
     import time as _time
-    mir["radio_health"] = radio_mod.health()
-    mir["radio_quiet_min"] = get_setting("radio_quiet_min", "60")
-    mir["watchdog_url"] = get_setting("watchdog_url", "")
+    g = lambda k, d="": get_setting(k, d)
+    heard = float(g("radio_last_heard", "0") or 0)
     wl = get_db().execute("SELECT ts, payload FROM events WHERE type = 'watchdog' ORDER BY id DESC LIMIT 1").fetchone()
-    mir["watchdog_last"] = {"ts": wl["ts"], "text": json.loads(wl["payload"]).get("text", "")} if wl else None
-    heard = float(get_setting("radio_last_heard", "0") or 0)
-    mir["radio_heard"] = f"{int((_time.time() - heard) // 60)} min ago" if heard else ""
+    a911 = get_db().execute("SELECT MAX(a911_at) t, COUNT(*) n FROM calls WHERE a911_at IS NOT NULL "
+                            "AND a911_at > datetime('now', '-30 days')").fetchone()
+    cad = get_db().execute("SELECT MAX(cad_at) t, COUNT(*) n FROM calls WHERE cad_at IS NOT NULL "
+                           "AND cad_at > datetime('now', '-30 days')").fetchone()
     tokens = get_db().execute("SELECT * FROM api_tokens WHERE revoked = 0 ORDER BY id").fetchall()
-    url = get_setting("public_url", "")
-    qr = ""
-    if url:
-        qr = _qr_svg(url + "/me/notifications")
     d = get_db().execute("SELECT COUNT(*) n, COUNT(DISTINCT user_id) u FROM devices").fetchone()
-    phone = {"public_url": url, "qr": qr, "devices": d["n"], "users": d["u"]}
-    from . import clock as clock_mod
-    roster = {"mode": clock_mod.mode(),
-              "timeclock": json.loads(get_setting("timeclock_last", "") or "null"),
-              "diff": json.loads(get_setting("mirror_diff", "") or "null")}
-    from . import gmail as gmail_mod
-    gmail = {**gmail_mod.config(), "status": gmail_mod.status()}
-    return {"gm": notify.groupme_config(), "mir": mir, "tokens": tokens, "new_token": None, "phone": phone,
-            "roster": roster, "gmail": gmail}
+    url = g("public_url")
+    return {
+        "gmail": {**gmail_mod.config(), "status": gmail_mod.status()},
+        "gm": notify.groupme_config(),
+        "radio": {"enabled": g("radio_enabled", "0") == "1", "url": g("radio_url", "http://192.168.1.111:5050/api/unit_status"),
+                  "quiet_min": g("radio_quiet_min", "60"), "error": g("radio_last_error"), "health": radio_mod.health(),
+                  "heard": f"{int((_time.time() - heard) // 60)} min ago" if heard else ""},
+        "watchdog": {"url": g("watchdog_url"),
+                     "last": {"ts": wl["ts"], "text": json.loads(wl["payload"]).get("text", "")} if wl else None},
+        "a911": {"last": a911["t"], "n": a911["n"], "cad_last": cad["t"], "cad_n": cad["n"]},
+        "phone": {"public_url": url, "qr": _qr_svg(url + "/me/notifications") if url else "", "devices": d["n"], "users": d["u"]},
+        "input_keys": [t for t in tokens if t["scope"] != "kiosk"],
+        "kiosk_keys": [t for t in tokens if t["scope"] == "kiosk"],
+        "roster": {"mode": clock_mod.mode(), "timeclock": json.loads(g("timeclock_last") or "null"),
+                   "diff": json.loads(g("mirror_diff") or "null")},
+        "mir": {"enabled": g("mirror_enabled", "0") == "1", "url": g("mirror_url", "http://192.168.1.130:1880/api/ops/roster"),
+                "interval": g("mirror_interval", "15"), "user": g("mirror_user"), "has_password": bool(g("mirror_password")),
+                "last_ok": g("mirror_last_ok"), "last_error": g("mirror_last_error"), "push_last": g("push_last")},
+    }
 
 
 # ---------------------------------------------------------------- audit

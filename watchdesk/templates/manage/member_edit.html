@@ -1,44 +1,49 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}{{ 'Edit member' if member else 'Add member' }}{% endblock %}
 {% block body %}
 {% set v = form if error else (member or {}) %}
-<h1>{{ (member.first ~ ' ' ~ member.last) if member else 'Add member' }}</h1>
-<p class="lede"><a href="{{ url_for('manage.members') }}">← Members</a></p>
+{{ ui.head((member.first ~ ' ' ~ member.last) if member else 'Add member', back=url_for('manage.members'), back_label='Members') }}
 {% if error %}<div class="error">{{ error }}</div>{% endif %}
-<form method="post" class="card" style="max-width:820px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="grid2">
-    <div class="field"><label>First name</label><input name="first" value="{{ v.first or '' }}" required></div>
-    <div class="field"><label>Last name</label><input name="last" value="{{ v.last or '' }}" required></div>
-    <div class="field"><label>LOSAP number</label><input name="losap" value="{{ v.losap or '' }}" class="mono"></div>
-    <div class="field"><label>Rank (display only, never affects staffing)</label>
-      <select name="rank_id"><option value="">No rank</option>
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardhead"><h2>Details</h2></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="f1">First name</label><input id="f1" name="first" value="{{ v.first or '' }}" required></div>
+    <div class="field"><label for="f2">Last name</label><input id="f2" name="last" value="{{ v.last or '' }}" required></div>
+    <div class="field"><label for="f3">LOSAP number</label><input id="f3" name="losap" value="{{ v.losap or '' }}" class="mono"></div>
+    <div class="field"><label for="f4">Rank</label>
+      <select id="f4" name="rank_id"><option value="">No rank</option>
         {% for r in ranks %}<option value="{{ r.id }}" {{ 'selected' if (v.rank_id|string) == (r.id|string) }}>{{ r.name }}{{ ' (' ~ r.abbrev ~ ')' if r.abbrev }}</option>{% endfor %}
-      </select></div>
+      </select><span class="hint">Shown before the name. Never affects staffing.</span></div>
+    <div class="field"><label for="f5">Key fobs</label><input id="f5" name="fobs" class="mono" value="{{ form.fobs if error else fobs|join(', ') }}"><span class="hint">Separate with commas</span></div>
+    <div class="field"><label for="f6">GroupMe user ID</label><input id="f6" name="groupme_user_id" class="mono" value="{{ v.groupme_user_id or '' }}"><span class="hint">For /in and /out in GroupMe</span></div>
   </div>
-  <div class="row" style="margin-bottom:14px">
-    <label class="check"><input type="checkbox" name="is_ff" value="1" {{ 'checked' if v.is_ff }}> Firefighter</label>
-    <label class="check"><input type="checkbox" name="is_emt" value="1" {{ 'checked' if v.is_emt }}> EMT</label>
-    {% if member %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if v.active }}> Active member</label>{% endif %}
-  </div>
-  <div class="field"><label>Driver quals: units this person can drive</label>
-    <div class="row">
-      {% for u in units %}
-      <label class="check"><input type="checkbox" name="qual_{{ u.code }}" value="1" {{ 'checked' if (u.code in quals and not error) or form.get('qual_' ~ u.code) }}> <span class="mono">{{ u.code }}</span></label>
+  <div class="cardbody" style="padding-top:0">
+    <div class="label" style="margin-bottom:10px">Certifications</div>
+    <div style="display:flex;gap:24px;flex-wrap:wrap">
+      <label class="check"><input type="checkbox" name="is_ff" value="1" {{ 'checked' if v.is_ff }}> Firefighter</label>
+      <label class="check"><input type="checkbox" name="is_emt" value="1" {{ 'checked' if v.is_emt }}> EMT</label>
+    </div>
+    <div class="label" style="margin:20px 0 10px">Drives</div>
+    <div style="display:flex;gap:10px 20px;flex-wrap:wrap">
+      {% for u in units %}<label class="check"><input type="checkbox" name="qual_{{ u.code }}" value="1" {{ 'checked' if (u.code in quals and not error) or form.get('qual_' ~ u.code) }}> <span class="mono">{{ u.code }}</span></label>
       {% else %}<span class="muted">No units yet.</span>{% endfor %}
     </div>
-  </div>
-  <div class="grid2">
-    <div class="field"><label>Key fobs (comma separated)</label><input name="fobs" class="mono" value="{{ form.fobs if error else fobs|join(', ') }}"></div>
-    <div class="field"><label>GroupMe user ID (for /in /out commands)</label><input name="groupme_user_id" class="mono" value="{{ v.groupme_user_id or '' }}"></div>
-  </div>
-  <div class="field"><label>Notes</label><textarea name="notes" rows="2">{{ v.notes or '' }}</textarea></div>
-  <div class="row">
-    <button class="primary" type="submit">Save</button>
-    {% if member and role_at_least('admin') %}
-    <button class="danger" type="submit" name="action" value="delete" formnovalidate
-      onclick="return confirm('Delete {{ member.first }} {{ member.last }} for good? Their fobs and driver quals go too. To keep their history, untick Active instead.')">Delete member</button>
+    {% if member %}
+    <div class="label" style="margin:20px 0 10px">Membership</div>
+    <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if v.active }}> <span>Active member<span class="hint">Inactive members can't log in and drop off the station screen. Their history stays.</span></span></label>
     {% endif %}
+    <div class="field" style="margin-top:20px"><label for="f7">Notes</label><textarea id="f7" name="notes" rows="2">{{ v.notes or '' }}</textarea></div>
   </div>
+  <div class="cardfoot"><a class="btn ghost" href="{{ url_for('manage.members') }}">Cancel</a><button class="primary" type="submit">{{ 'Save' if member else 'Add member' }}</button></div>
 </form>
+
+{% if member and role_at_least('admin') %}
+<form method="post" class="card narrow danger-zone">
+  {{ ui.csrf() }}
+  <div class="cardhead"><div><h2>Delete member</h2><div class="sub">Removes {{ member.first }} for good, with their fobs and driver quals. To keep their history, make them inactive instead.</div></div>
+    <button class="danger" type="submit" name="action" value="delete" formnovalidate
+      onclick="return confirm('Delete {{ member.first }} {{ member.last }} for good?')">Delete</button></div>
+</form>
+{% endif %}
 {% endblock %}

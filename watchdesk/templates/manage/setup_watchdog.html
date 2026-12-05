@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Server watchdog{% endblock %}
+{% block body %}
+{{ ui.head('Server watchdog', 'Uptime Kuma checks every service each minute and tells Watch Desk when one goes down or comes back. Phones with “Server watchdog” turned on get a push.') }}
+<div class="card narrow">
+  <div class="cardbody"><dl class="facts">
+    <dt>Last alert</dt><dd>{% if watchdog.last %}{{ watchdog.last.text }} <span class="muted">· {{ watchdog.last.ts[5:16] }} UTC</span>{% else %}<span class="muted">None yet</span>{% endif %}</dd>
+    <dt>Sends to</dt><dd class="mono small">/api/in/alert <span class="muted">(with an access key)</span></dd>
+  </dl></div>
+</div>
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardhead"><div><h2>Dashboard</h2><div class="sub">Opens when someone taps a watchdog push.</div></div></div>
+  <div class="cardbody"><div class="field"><label for="wu">Watchdog dashboard address</label><input id="wu" name="watchdog_url" class="mono" value="{{ watchdog.url }}" placeholder="http://192.168.1.133:3001"></div></div>
+  <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

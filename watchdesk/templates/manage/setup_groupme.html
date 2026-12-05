@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}GroupMe{% endblock %}
+{% block body %}
+{{ ui.head('GroupMe', 'Where Watch Desk posts staffing changes and call messages.') }}
+
+<div class="card narrow"><div class="cardbody">
+  {{ ui.switch('groupme_enabled', gm.enabled, 'Post to GroupMe', 'Off stops all GroupMe posts. Phone notifications are separate.') }}
+</div></div>
+
+<form method="post" class="card narrow" autocomplete="off">
+  {{ ui.csrf() }}
+  <div class="cardhead"><div><h2>Bots</h2><div class="sub">Bot IDs are on dev.groupme.com → Bots. Anyone with a bot ID can post as it: treat it like a password.</div></div></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="b1">Staffing group bot</label><input id="b1" name="groupme_staffing_bot" class="mono" value="{{ gm.staffing_bot }}">
+      <span class="hint">Staffing color changes, units on or off duty</span>
+      <button class="sm ghost" type="submit" name="action" value="test_staffing" style="align-self:flex-start;margin-top:4px">Send test</button></div>
+    <div class="field"><label for="b2">Incident group bot</label><input id="b2" name="groupme_incident_bot" class="mono" value="{{ gm.incident_bot }}">
+      <span class="hint">Dispatch, enroute, response check, clears, standby</span>
+      <button class="sm ghost" type="submit" name="action" value="test_incident" style="align-self:flex-start;margin-top:4px">Send test</button></div>
+    <div class="field"><label for="b3">Message prefix</label><input id="b3" name="groupme_prefix" value="{{ gm.prefix }}" placeholder="Optional, e.g. [TEST]"></div>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit" name="action" value="save">Save</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Radio{% endblock %}
+{% block body %}
+{{ ui.head('Radio', 'Enroute and on scene come from the radio monitor PC. Without it, crews have to tap enroute on the station screen.') }}
+{% set h = radio.health %}
+<div class="card narrow">
+  <div class="cardbody">{{ ui.switch('radio_enabled', radio.enabled, 'Read unit status from the radio', 'Checks the radio monitor every 5 seconds.', reload=True) }}</div>
+  {% if radio.enabled %}
+  <div class="cardfoot" style="justify-content:flex-start">
+    {{ ui.status({'ok': 'ok', 'quiet': 'warn', 'down': 'bad'}.get(h.state, 'off'), h.short) }}
+    <span class="small muted">{{ h.text }}{% if radio.heard %} · last traffic {{ radio.heard }}{% endif %}</span>
+  </div>
+  {% endif %}
+</div>
+
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardhead"><h2>Settings</h2></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="ru">Radio monitor address</label><input id="ru" name="radio_url" class="mono" value="{{ radio.url }}"></div>
+    <div class="field"><label for="rq">Warn after no radio traffic for</label>
+      <div style="display:flex;gap:8px;align-items:center"><input id="rq" type="number" min="10" name="radio_quiet_min" value="{{ radio.quiet_min }}" style="width:100px"><span class="muted">minutes</span></div></div>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

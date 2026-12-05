@@ -1,70 +1,60 @@
-{% extends "base.html" %}
-{% block title %}Call categories{% endblock %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}Call types{% endblock %}
 {% block body %}
-<div class="spread">
-  <div><h1>Call categories</h1>
-    <p class="lede" style="margin:0">Call types are filed into categories. Each category says which units make us direct and with how big a crew. Only units actually alerted are checked, plus any marked "can stand in".</p></div>
-  {% if role_at_least('admin') %}<a class="btn primary" href="{{ url_for('manage.category_edit') }}">Add category</a>{% endif %}
-</div>
+{% call ui.head('Call types', 'Call types are grouped by what they need. Each group says which units can make us direct, and with how big a crew.') %}
+  {% if role_at_least('admin') %}<a class="btn primary" href="{{ url_for('manage.category_edit') }}">Add group</a>{% endif %}
+{% endcall %}
 
-<form method="get" class="row" style="margin-bottom:18px">
-  <div style="width:220px"><input name="code" class="mono" placeholder="Test a call type, e.g. TRBRD" value="{{ test[0] if test else '' }}"></div>
-  <button type="submit">Which category?</button>
-  {% if test %}<span><b class="mono">{{ test[0] }}</b> → <b>{{ test[1] }}</b> <span class="muted small">(by {{ test[2] }})</span></span>{% endif %}
+<form method="get" class="card narrow">
+  <div class="cardbody" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+    <div class="field" style="flex:1;min-width:180px"><label for="tc">Look up a call type</label><input id="tc" name="code" class="mono" placeholder="e.g. TRBRD" value="{{ test[0] if test else '' }}"></div>
+    <button type="submit">Look up</button>
+  </div>
+  {% if test %}<div class="cardfoot" style="justify-content:flex-start"><span><b class="mono">{{ test[0] }}</b> goes to <b>{{ test[1] }}</b> <span class="muted small">(matched by {{ test[2] }})</span></span></div>{% endif %}
 </form>
 
+{% if unassigned and role_at_least('admin') %}
+<div class="card">
+  <div class="cardhead"><div><h2>New call types</h2><div class="sub">Seen on calls but not in any group yet, so they use Default.</div></div><span class="badge warn">{{ unassigned|length }}</span></div>
+  <div class="cardbody flush"><table class="rt"><tbody>
+  {% for code in unassigned %}
+    <tr><td><b class="mono">{{ code }}</b></td>
+      <td class="r actions"><form method="post" action="{{ url_for('manage.category_file_code') }}" style="display:flex;gap:8px;justify-content:flex-end">
+        {{ ui.csrf() }}<input type="hidden" name="code" value="{{ code }}">
+        <select name="category_id" style="width:auto" aria-label="Group for {{ code }}">{% for c in rows if not c.is_default %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
+        <button type="submit" class="sm">Add</button></form></td></tr>
+  {% endfor %}
+  </tbody></table></div>
+</div>
+{% endif %}
+
+<div class="card">
 {% if not rows %}
-  <div class="note">No categories yet. Every call uses "the units alerted, standard crew".
+  <div class="empty">No groups yet: every call uses the units alerted with their standard crew.
     {% if role_at_least('admin') and presets %}
-    <form method="post" action="{{ url_for('manage.categories_preset') }}" class="row" style="margin-top:12px">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-      <select name="preset" style="max-width:320px">{% for p in presets %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select>
-      <button type="submit">Load example categories</button>
-    </form>
-    {% endif %}
+    <form method="post" action="{{ url_for('manage.categories_preset') }}" style="display:flex;gap:8px;justify-content:center;margin-top:14px">
+      {{ ui.csrf() }}<select name="preset" style="max-width:260px">{% for p in presets %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select>
+      <button type="submit">Start from an example</button></form>{% endif %}
   </div>
 {% else %}
-
-{% if unassigned and role_at_least('admin') %}
-<div class="card" style="margin-bottom:20px;border-left:4px solid var(--yellow)">
-  <b>Unassigned call types</b> <span class="muted small">seen on calls, using Default</span>
-  <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
-  {% for code in unassigned %}
-    <form method="post" action="{{ url_for('manage.category_file_code') }}" class="row" style="gap:8px">
-      <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="code" value="{{ code }}">
-      <b class="mono" style="width:130px">{{ code }}</b>
-      <select name="category_id" style="width:auto">{% for c in rows if not c.is_default %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
-      <button type="submit">File</button>
-    </form>
-  {% endfor %}
-  </div>
-</div>
+  <table class="rt">
+    <thead><tr><th>Group</th><th>Units, in order</th><th>Call types</th><th>Calls</th><th></th></tr></thead>
+    <tbody>
+    {% for c in rows %}{% set i = info[c.id] %}
+    <tr class="{{ 'dim' if not c.active }}">
+      <td><a class="rowlink" href="{{ url_for('manage.category_edit', cid=c.id) if role_at_least('admin') else '#' }}">{{ c.name }}</a>
+        {% if c.is_default %} <span class="badge info">Default</span>{% endif %}{% if not c.active %} <span class="badge outline">Off</span>{% endif %}
+        {% if c.default_crew %}<span class="sub">Crew of {{ c.default_crew }} on any unit</span>{% endif %}</td>
+      <td data-l="Units, in order">
+        {% if c.is_default %}<span class="muted">Units alerted, standard crew</span>{% endif %}
+        <div class="chips">{% for u in i.units %}<span class="chip static on">{{ u.unit_code }}{% if u.crew_size %} ×{{ u.crew_size }}{% elif c.default_crew %} ×{{ c.default_crew }}{% endif %}{% if u.substitute %} · stand-in{% endif %}</span>{% endfor %}</div></td>
+      <td data-l="Call types" class="small muted">{{ i.codes|length }} code{{ '' if i.codes|length == 1 else 's' }}{% if i.prefixes %}<span class="sub mono">{{ i.prefixes|join('*, ') }}*</span>{% endif %}</td>
+      <td data-l="Calls">{{ i.calls }}</td>
+      <td class="r actions">{% if role_at_least('admin') %}<a class="btn sm ghost" href="{{ url_for('manage.category_edit', cid=c.id) }}">Edit</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
 {% endif %}
-
-<div class="tablewrap">
-<table>
-  <thead><tr><th>Category</th><th>Units checked (in order)</th><th class="hide-sm">Call types</th><th class="hide-sm">Calls</th><th></th></tr></thead>
-  <tbody>
-  {% for c in rows %}
-  {% set i = info[c.id] %}
-  <tr class="{{ 'dim' if not c.active }}">
-    <td><b>{{ c.name }}</b>{% if c.is_default %} <span class="tag outline">DEFAULT</span>{% endif %}
-      {% if c.default_crew %}<div class="small muted">any unit: crew of {{ c.default_crew }}</div>{% endif %}</td>
-    <td class="small">
-      {% if c.is_default %}<span class="muted">The units alerted, standard crew</span>{% endif %}
-      {% set crew = (' ×' ~ c.default_crew) if c.default_crew else '' %}
-      {% for u in i.units %}<span class="mono" style="white-space:nowrap"><b>{{ u.unit_code }}</b>{% if u.crew_size %} ×{{ u.crew_size }}{% else %}{{ crew }}{% endif %}</span>{{ ' · ' if not loop.last }}{% endfor %}
-      {% if not c.is_default and i.units %}<span class="muted"> if alerted, then any other unit alerted</span>{% endif %}
-      {% set subs = i.units|selectattr('substitute')|list %}
-      {% if subs %}<div>Can stand in: {% for u in subs %}<b class="mono">{{ u.unit_code }}</b>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
-    </td>
-    <td class="small mono muted hide-sm" style="max-width:380px">{{ i.codes|length }} codes{% if i.prefixes %} · prefixes {{ i.prefixes|join('*, ') }}*{% endif %}</td>
-    <td class="hide-sm">{{ i.calls }}</td>
-    <td>{% if role_at_least('admin') %}<a href="{{ url_for('manage.category_edit', cid=c.id) }}">Edit</a>{% endif %}</td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
 </div>
-{% endif %}
 {% endblock %}

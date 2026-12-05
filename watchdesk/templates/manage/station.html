@@ -1,20 +1,25 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Station{% endblock %}
 {% block body %}
-<h1>Station</h1>
-<p class="lede">Your company's name, location and colors. Colors are used in the header only.</p>
-<form method="post" class="card" style="max-width:720px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="grid2">
-    <div class="field"><label>Station name</label><input name="name" value="{{ station.name }}"></div>
-    <div class="field"><label>Short name</label><input name="short_name" value="{{ station.short_name }}"></div>
-    <div class="field"><label>Time zone</label><input name="timezone" value="{{ station.timezone }}"></div>
-    <div></div>
-    <div class="field"><label>Latitude (for the call map)</label><input name="lat" value="{{ station.lat if station.lat is not none else '' }}" class="mono"></div>
-    <div class="field"><label>Longitude</label><input name="lon" value="{{ station.lon if station.lon is not none else '' }}" class="mono"></div>
-    <div class="field"><label>Station color 1 (header)</label><input type="color" name="color_primary" value="{{ station.color_primary }}" style="height:44px;width:100%"></div>
-    <div class="field"><label>Station color 2 (accent)</label><input type="color" name="color_accent" value="{{ station.color_accent }}" style="height:44px;width:100%"></div>
+{{ ui.head('Station', 'Your company\'s name, location and colors.') }}
+<form method="post" class="card narrow">
+  {{ ui.csrf() }}
+  <div class="cardhead"><h2>Name</h2></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="s1">Station name</label><input id="s1" name="name" value="{{ station.name }}"></div>
+    <div class="field"><label for="s2">Short name</label><input id="s2" name="short_name" value="{{ station.short_name }}"><span class="hint">Used in messages, e.g. "Hereford's Direct"</span></div>
+    <div class="field"><label for="s3">Time zone</label><input id="s3" name="timezone" value="{{ station.timezone }}"></div>
   </div>
-  <button class="primary" type="submit">Save</button>
+  <div class="cardhead" style="border-top:1px solid var(--line)"><div><h2>Location</h2><div class="sub">Puts the station on the call map.</div></div></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="s4">Latitude</label><input id="s4" name="lat" value="{{ station.lat if station.lat is not none else '' }}" class="mono"></div>
+    <div class="field"><label for="s5">Longitude</label><input id="s5" name="lon" value="{{ station.lon if station.lon is not none else '' }}" class="mono"></div>
+  </div>
+  <div class="cardhead" style="border-top:1px solid var(--line)"><div><h2>Colors</h2><div class="sub">Used in the top bar only.</div></div></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="s6">Main color</label><input id="s6" type="color" name="color_primary" value="{{ station.color_primary }}"></div>
+    <div class="field"><label for="s7">Accent color</label><input id="s7" type="color" name="color_accent" value="{{ station.color_accent }}"></div>
+  </div>
+  <div class="cardfoot"><button class="primary" type="submit">Save</button></div>
 </form>
 {% endblock %}

@@ -1,26 +1,24 @@
 {% extends "base.html" %}
-{% block title %}First-run setup{% endblock %}
+{% block title %}Set up Watch Desk{% endblock %}
 {% block body %}
-<div class="narrow">
-  <h1>Set up Watch Desk</h1>
-  <p class="lede">This runs once. You'll create the station and the first admin login. Everything else is set up in Manage afterwards.</p>
+<div class="narrowpage" style="max-width:520px">
+  <div class="pagehead"><div><h1>Set up Watch Desk</h1><p class="lede">Runs once: the station and the first admin login. Everything else is under Setup afterwards.</p></div></div>
   {% if error %}<div class="error">{{ error }}</div>{% endif %}
   <form method="post" class="card">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <div class="field"><label>Station name</label>
-      <input name="station_name" value="{{ request.form.station_name }}" placeholder="Hereford VFC" required></div>
-    <div class="field"><label>Short name (optional)</label>
-      <input name="short_name" value="{{ request.form.short_name }}" placeholder="Station 44"></div>
-    <div class="field"><label>Time zone</label>
-      <input name="timezone" value="{{ request.form.timezone or 'America/New_York' }}"></div>
-    <h2>Admin login</h2>
-    <div class="field"><label>Username</label>
-      <input name="username" value="{{ request.form.username }}" autocomplete="username" required></div>
-    <div class="field"><label>Password (10+ characters)</label>
-      <input type="password" name="password" autocomplete="new-password" required></div>
-    <div class="field"><label>Password again</label>
-      <input type="password" name="password2" autocomplete="new-password" required></div>
-    <button class="primary" type="submit">Create station and admin</button>
+    <div class="cardhead"><h2>Station</h2></div>
+    <div class="cardbody" style="display:flex;flex-direction:column;gap:16px">
+      <div class="field"><label for="s1">Station name</label><input id="s1" name="station_name" value="{{ request.form.station_name }}" placeholder="Hereford VFC" required></div>
+      <div class="field"><label for="s2">Short name</label><input id="s2" name="short_name" value="{{ request.form.short_name }}" placeholder="Optional, e.g. Hereford"></div>
+      <div class="field"><label for="s3">Time zone</label><input id="s3" name="timezone" value="{{ request.form.timezone or 'America/New_York' }}"></div>
+    </div>
+    <div class="cardhead" style="border-top:1px solid var(--line)"><h2>Admin login</h2></div>
+    <div class="cardbody" style="display:flex;flex-direction:column;gap:16px">
+      <div class="field"><label for="s4">Username</label><input id="s4" name="username" value="{{ request.form.username }}" autocomplete="username" autocapitalize="off" required></div>
+      <div class="field"><label for="s5">Password</label><input id="s5" type="password" name="password" autocomplete="new-password" required><span class="hint">At least 10 characters</span></div>
+      <div class="field"><label for="s6">Password again</label><input id="s6" type="password" name="password2" autocomplete="new-password" required></div>
+    </div>
+    <div class="cardfoot"><button class="primary" type="submit">Create station and admin</button></div>
   </form>
 </div>
 {% endblock %}

@@ -1,45 +1,41 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
 {% block title %}Import roster{% endblock %}
 {% block body %}
-<h1>Import roster</h1>
-<p class="lede">From a published Google Sheet (File → Share → Publish to web → CSV) or a CSV file. Columns in order:
-  last name, first name, LOSAP, key fob, FF, Driver, EMT, Officer (1 = yes). One row per fob.
-  People are matched by LOSAP; running it again updates them. Nobody is deleted.</p>
-
-<form method="post" enctype="multipart/form-data" class="card" style="max-width:900px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <div class="field"><label>CSV link</label><input name="url" type="url" value="{{ url }}" class="mono small"></div>
-  <div class="field"><label>Or a CSV file</label><input type="file" name="file" accept=".csv,text/csv"></div>
-
+{{ ui.head('Import roster', 'Add or update members from a spreadsheet. People are matched by LOSAP number; running it again updates them. Nobody is deleted.') }}
+<form method="post" enctype="multipart/form-data" class="card">
+  {{ ui.csrf() }}
+  <div class="cardhead"><div><h2>Spreadsheet</h2><div class="sub">Columns in order: last name, first name, LOSAP, key fob, FF, Driver, EMT, Officer (1 = yes). One row per fob.</div></div></div>
+  <div class="cardbody fields">
+    <div class="field"><label for="i1">Published Google Sheet link</label><input id="i1" name="url" type="url" value="{{ url }}" class="mono small"><span class="hint">File → Share → Publish to web → CSV</span></div>
+    <div class="field"><label for="i2">Or a CSV file</label><input id="i2" type="file" name="file" accept=".csv,text/csv"></div>
+  </div>
   {% if preview is not none %}
-    <h2>Preview: {{ preview|length }} people</h2>
     {% set new = preview|rejectattr('losap', 'in', existing)|list %}
-    <p class="muted">{{ new|length }} new · {{ preview|length - new|length }} already here (will be updated: name, FF, EMT, fobs).</p>
-    {% if problems %}<div class="error">{% for p in problems %}{{ p }}<br>{% endfor %}</div>{% endif %}
-
-    <div class="field"><label>People marked "Driver" with no quals yet get these units. Untick the restricted ones (e.g. the tanker), then fix individuals on the Members page.</label>
-      <div class="row">
+    <div class="cardhead" style="border-top:1px solid var(--line)"><div><h2>Preview: {{ preview|length }} people</h2><div class="sub">{{ new|length }} new · {{ preview|length - new|length }} already here (name, FF, EMT and fobs will be updated)</div></div></div>
+    <div class="cardbody">
+      {% if problems %}<div class="error">{% for p in problems %}{{ p }}<br>{% endfor %}</div>{% endif %}
+      <span class="label">People marked Driver with no quals yet get these units</span>
+      <div style="display:flex;gap:10px 20px;flex-wrap:wrap;margin-top:8px">
         {% for u in units %}<label class="check"><input type="checkbox" name="driver_units" value="{{ u.code }}" checked> <span class="mono">{{ u.code }}</span></label>
-        {% else %}<span class="muted">No units yet: add units first if you want driver quals set during import.</span>{% endfor %}
-      </div></div>
-
-    <div class="tablewrap" style="max-height:420px;overflow:auto;margin-bottom:16px">
-    <table>
-      <thead><tr><th>Name</th><th>LOSAP</th><th>Fobs</th><th>FF</th><th>Driver</th><th>EMT</th><th>Officer</th><th></th></tr></thead>
-      <tbody>
-      {% for m in preview %}
-      <tr><td>{{ m.last }}, {{ m.first }}</td><td class="mono">{{ m.losap }}</td><td class="mono small">{{ m.fobs|join(', ') }}</td>
-        <td>{{ '✓' if m.is_ff }}</td><td>{{ '✓' if m.is_driver }}</td><td>{{ '✓' if m.is_emt }}</td><td>{{ '✓' if m.is_officer }}</td>
-        <td>{% if m.losap not in existing %}<span class="tag">NEW</span>{% endif %}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
+        {% else %}<span class="muted">No units yet. Add units first to set driver quals during import.</span>{% endfor %}
+      </div>
+      <span class="hint">Untick restricted units (like the tanker), then fix individuals on Members.</span>
     </div>
-    <p class="muted small">The Officer column isn't imported: set each officer's rank on the Members page.</p>
-    <div class="row"><button type="submit" name="step" value="preview">Reload preview</button>
+    <div class="cardbody flush" style="max-height:420px;overflow:auto">
+      <table class="rt">
+        <thead><tr><th>Name</th><th>LOSAP</th><th>Fobs</th><th>Roles</th><th></th></tr></thead>
+        <tbody>{% for m in preview %}
+        <tr><td>{{ m.last }}, {{ m.first }}</td><td class="mono" data-l="LOSAP">{{ m.losap }}</td><td class="mono small" data-l="Fobs">{{ m.fobs|join(', ') }}</td>
+          <td data-l="Roles">{% if m.is_ff %}<span class="badge">FF</span> {% endif %}{% if m.is_driver %}<span class="badge">Driver</span> {% endif %}{% if m.is_emt %}<span class="badge">EMT</span> {% endif %}{% if m.is_officer %}<span class="badge">Officer</span>{% endif %}</td>
+          <td class="r">{% if m.losap not in existing %}<span class="badge info">New</span>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+    <div class="cardfoot"><span class="left">The Officer column isn't imported: set officers' ranks on Members.</span>
+      <button class="ghost" type="submit" name="step" value="preview">Reload preview</button>
       <button class="primary" type="submit" name="step" value="apply">Import {{ preview|length }} people</button></div>
   {% else %}
-    <button class="primary" type="submit" name="step" value="preview">Preview</button>
+    <div class="cardfoot"><button class="primary" type="submit" name="step" value="preview">Preview</button></div>
   {% endif %}
 </form>
 {% endblock %}

@@ -1,52 +1,60 @@
-{% extends "base.html" %}
-{% block title %}History{% endblock %}
+{% extends "base.html" %}{% import "manage/_ui.html" as ui with context %}
+{% block title %}All calls{% endblock %}
 {% block body %}
 {% macro oc(x) -%}
 <span class="oc oc-{{ x.outcome or 'open' }}{{ ' oc-cxl' if x.label.startswith('Cxl (') }}">{{ x.unit }} · {{ 'Cxl' if x.label.startswith('Cxl (') else x.label }}{% if x.override %} ✎{% endif %}</span>
 {%- endmacro %}
-<h1>History</h1>
-<p class="lede">Every call one of our units was alerted on, what each unit did, and who rode. Outcomes come from the clear times; officers can correct an outcome or crew on the call page (✎ = corrected). Times are station local.</p>
+{% call ui.head('All calls', 'Every call one of our units was alerted on, what each unit did, and who rode. Officers can correct a call on its page (✎ = corrected). Station time.') %}
+  <a class="btn ghost" href="{{ url_for('history.export', **args) }}">Download CSV</a>
+{% endcall %}
 
-<form method="get" class="card filters">
-  <div><label>From</label><input type="date" name="from" value="{{ start }}"></div>
-  <div><label>To</label><input type="date" name="to" value="{{ end }}"></div>
-  <div><label>Unit</label><select name="unit"><option value="">All</option>{% for u in units %}<option {{ 'selected' if u.code == unit }}>{{ u.code }}</option>{% endfor %}</select></div>
-  <div><label>Outcome</label><select name="outcome"><option value="">All</option>{% for k, v in outcomes.items() %}<option value="{{ k }}" {{ 'selected' if k == outcome }}>{{ v }}</option>{% endfor %}<option value="open" {{ 'selected' if outcome == 'open' }}>Open (no clear yet)</option></select></div>
-  <label class="check"><input type="checkbox" name="tests" value="1" {{ 'checked' if tests }}> Test calls</label>
-  <button class="primary" type="submit">Show</button>
-  <a class="btn" href="{{ url_for('history.export', **args) }}">CSV</a>
+<form method="get" class="card">
+  <div class="cardbody filters">
+    <div class="field"><label for="h1">From</label><input id="h1" type="date" name="from" value="{{ start }}"></div>
+    <div class="field"><label for="h2">To</label><input id="h2" type="date" name="to" value="{{ end }}"></div>
+    <div class="field"><label for="h3">Unit</label><select id="h3" name="unit"><option value="">All units</option>{% for u in units %}<option {{ 'selected' if u.code == unit }}>{{ u.code }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="h4">Outcome</label><select id="h4" name="outcome"><option value="">All outcomes</option>{% for k, v in outcomes.items() %}<option value="{{ k }}" {{ 'selected' if k == outcome }}>{{ v }}</option>{% endfor %}<option value="open" {{ 'selected' if outcome == 'open' }}>Open (no clear yet)</option></select></div>
+    <label class="check" style="align-self:center"><input type="checkbox" name="tests" value="1" {{ 'checked' if tests }}> Include test calls</label>
+    <button type="submit">Show</button>
+  </div>
 </form>
 
-{% if not rows %}<div class="note">No calls in this range.</div>{% else %}
-<h2>By unit</h2>
-<div class="tablewrap"><table>
-  <thead><tr><th>Unit</th><th>Alerted</th><th>Responded</th><th>Cxl enroute</th><th>Cancelled</th><th>No response</th><th>Open</th><th>Response rate</th></tr></thead>
-  <tbody>{% for u, s in per_unit.items() %}<tr>
-    <td class="mono"><b>{{ u }}</b></td><td>{{ s.alerted }}</td><td>{{ s.responded }}</td><td>{{ s.cancelled_enroute }}</td>
-    <td>{{ s.cancelled }}</td><td>{% if s.no_response %}<b style="color:var(--red)">{{ s.no_response }}</b>{% else %}0{% endif %}</td><td class="muted">{{ s.open }}</td>
-    <td><b>{{ '%d%%'|format(s.rate) if s.rate is not none else '—' }}</b></td></tr>{% endfor %}</tbody>
-</table></div>
-<p class="muted small">Response rate = went (responded or cxl enroute) ÷ (went + no response). Cancelled before anyone went doesn't count either way.</p>
+{% if not rows %}<div class="card"><div class="empty">No calls in this range.</div></div>{% else %}
+<div class="section-title">By unit</div>
+<div class="card">
+  <table class="rt">
+    <thead><tr><th>Unit</th><th class="r">Alerted</th><th class="r">Responded</th><th class="r">Cxl enroute</th><th class="r">Cancelled</th><th class="r">No response</th><th class="r">Open</th><th class="r">Response rate</th></tr></thead>
+    <tbody>{% for u, s in per_unit.items() %}<tr>
+      <td class="mono"><b>{{ u }}</b></td><td class="r" data-l="Alerted">{{ s.alerted }}</td><td class="r" data-l="Responded">{{ s.responded }}</td><td class="r" data-l="Cxl enroute">{{ s.cancelled_enroute }}</td>
+      <td class="r" data-l="Cancelled">{{ s.cancelled }}</td><td class="r" data-l="No response">{% if s.no_response %}<b style="color:var(--red)">{{ s.no_response }}</b>{% else %}0{% endif %}</td><td class="r muted" data-l="Open">{{ s.open }}</td>
+      <td class="r" data-l="Response rate"><b>{{ '%d%%'|format(s.rate) if s.rate is not none else '—' }}</b></td></tr>{% endfor %}</tbody>
+  </table>
+  <div class="cardfoot"><span class="left">Response rate = went (responded or cxl enroute) ÷ (went + no response). Cancelled before anyone went doesn't count.</span></div>
+</div>
 
-<h2>Calls ({{ rows|length }})</h2>
-<div class="tablewrap"><table class="hist">
-  <thead><tr><th>When</th><th>Call</th><th>Address</th><th>Units</th><th>Crew</th></tr></thead>
-  <tbody>{% for r in rows %}{% set c = r.call %}<tr>
-    <td class="mono small" data-l=""><a href="{{ url_for('history.call', call_id=c.id) }}">{{ local(c.received_at) }}</a>{% if c.a911_id and c.a911_id.startswith('test-') %}<div class="muted">test</div>{% endif %}</td>
-    <td><a href="{{ url_for('history.call', call_id=c.id) }}"><b>{{ c.code }}</b></a><div class="muted small">{{ c.category or '' }}{{ ' · ' if c.category and c.box }}{{ c.box or '' }}</div></td>
-    <td class="h-addr">{{ c.address or '' }}<div class="muted small">{{ c.city or '' }}</div></td>
-    <td>{% for x in r.units %}{{ oc(x) }} {% endfor %}</td>
-    <td class="small" data-l="Crew">{% for x in r.units if x.riders or x.crew %}<div><span class="mono">{{ x.unit }}</span>: {{ x.crew }}{% if x.riders %} · {% for p in x.riders %}{{ p.name }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</div>{% endfor %}</td>
-  </tr>{% endfor %}</tbody>
-</table></div>
+<div class="section-title">Calls ({{ rows|length }})</div>
+<div class="card">
+  <table class="rt">
+    <thead><tr><th>When</th><th>Call</th><th>Address</th><th>Units</th><th>Crew</th></tr></thead>
+    <tbody>{% for r in rows %}{% set c = r.call %}<tr>
+      <td class="mono small nowrap"><a href="{{ url_for('history.call', call_id=c.id) }}">{{ local(c.received_at) }}</a>{% if c.a911_id and c.a911_id.startswith('test-') %} <span class="badge outline">Test</span>{% endif %}</td>
+      <td data-l="Call"><a class="rowlink" href="{{ url_for('history.call', call_id=c.id) }}">{{ c.code }}</a><span class="sub">{{ c.category or '' }}{{ ' · ' if c.category and c.box }}{{ ('Box ' ~ c.box) if c.box }}</span></td>
+      <td data-l="Address">{{ c.address or '' }}<span class="sub">{{ c.city or '' }}</span></td>
+      <td data-l="Units">{% for x in r.units %}{{ oc(x) }} {% endfor %}</td>
+      <td class="small" data-l="Crew">{% for x in r.units if x.riders or x.crew %}<div><span class="mono">{{ x.unit }}</span>: {{ x.crew }}{% if x.riders %} · {% for p in x.riders %}{{ p.name }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</div>{% else %}<span class="muted">—</span>{% endfor %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</div>
 
 {% if per_member %}
-<h2>Members (calls ridden)</h2>
-<p class="muted small">Counts units that went (responded or cxl enroute), only for people someone actually entered on the unit.</p>
-<div class="tablewrap"><table>
-  <thead><tr><th>Member</th><th>LOSAP</th><th>Calls</th></tr></thead>
-  <tbody>{% for m in per_member %}<tr><td>{{ m.name }}</td><td class="mono">{{ m.losap }}</td><td><b>{{ m.calls }}</b></td></tr>{% endfor %}</tbody>
-</table></div>
+<div class="section-title">Calls ridden</div>
+<div class="card narrow">
+  <table class="rt">
+    <thead><tr><th>Member</th><th>LOSAP</th><th class="r">Calls</th></tr></thead>
+    <tbody>{% for m in per_member %}<tr><td>{{ m.name }}</td><td class="mono" data-l="LOSAP">{{ m.losap }}</td><td class="r" data-l="Calls"><b>{{ m.calls }}</b></td></tr>{% endfor %}</tbody>
+  </table>
+  <div class="cardfoot"><span class="left">Units that went, counting only people someone entered on the unit.</span></div>
+</div>
 {% endif %}
 {% endif %}
 {% endblock %}

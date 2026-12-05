@@ -1,0 +1,57 @@
+{# Shared building blocks. Every management page is made of these. #}
+
+{% macro head(title, lede='', back=None, back_label='') %}
+{% if back %}<a class="back" href="{{ back }}">← {{ back_label }}</a>{% endif %}
+<div class="pagehead">
+  <div><h1>{{ title }}</h1>{% if lede %}<p class="lede">{{ lede }}</p>{% endif %}</div>
+  {% if caller %}<div class="actions">{{ caller() }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{# A feature on/off. Saves immediately (base.html wires .switch[data-setting]). #}
+{% macro switch(setting, on, title, desc='', reload=False) %}
+<div class="switchrow">
+  <div class="what"><b>{{ title }}</b>{% if desc %}<span>{{ desc }}</span>{% endif %}</div>
+  <input type="checkbox" class="switch" role="switch" aria-label="{{ title }}" data-setting="{{ setting }}" {{ 'checked' if on }}{{ ' data-reload=1' if reload }}>
+</div>
+{% endmacro %}
+
+{# ok / warn / bad / off #}
+{% macro status(state, text) %}<span class="status {{ state }}">{{ text }}</span>{% endmacro %}
+
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
+
+{# A newly created key: shown once. #}
+{% macro new_key_card(k) %}
+{% if k %}
+<div class="card" style="border-color:var(--yellow)">
+  <div class="cardhead"><div><h2>{{ k[0] }} created</h2><div class="sub">Copy it now. It isn't shown again.</div></div></div>
+  <div class="cardbody">
+    {% if k[2] == 'kiosk' %}
+      <div class="label" style="margin-bottom:6px">Station screen link</div>
+      <div class="secret">{{ (phone.public_url or request.host_url.rstrip('/')) }}/live?k={{ k[1] }}</div>
+      <p class="small muted" style="margin-bottom:0">Open it in the station TV's browser, full screen. Read-only, no login. Anyone with this link can see the screen: treat it like a key.</p>
+    {% else %}
+      <div class="label" style="margin-bottom:6px">Input key</div>
+      <div class="secret">{{ k[1] }}</div>
+      <p class="small muted" style="margin-bottom:0">Send it as <span class="mono">Authorization: Bearer &lt;key&gt;</span>.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro keys_table(rows, empty) %}
+{% if rows %}
+<table class="rt">
+  <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+  <tbody>{% for t in rows %}<tr>
+    <td><b>{{ t.name }}</b></td>
+    <td class="small muted" data-l="Created">{{ t.created_at[:16] }}</td>
+    <td class="small muted" data-l="Last used">{{ t.last_used[:16] if t.last_used else 'never' }}</td>
+    <td class="r actions"><form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="key_revoke"><input type="hidden" name="tid" value="{{ t.id }}">
+      <button class="sm danger" onclick="return confirm('Revoke {{ t.name }}? Anything using it stops working.')">Revoke</button></form></td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<div class="empty">{{ empty }}</div>{% endif %}
+{% endmacro %}
