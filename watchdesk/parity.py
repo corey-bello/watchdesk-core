@@ -54,8 +54,8 @@ def apply_feed(feed):
                           "AND received_at BETWEEN datetime(?, '-10 minutes') AND datetime(?, '+10 minutes') "
                           "ORDER BY abs(julianday(received_at) - julianday(?)) LIMIT 1",
                           (code.group(1), at, at, at)).fetchone()
-        if call and call["nr_text"] != text:
-            db.execute("UPDATE calls SET nr_text = ?, nr_verdict = ? WHERE id = ?", (text, v, call["id"]))
+        if call and (call["nr_text"] != text or not call["nr_at"]):
+            db.execute("UPDATE calls SET nr_text = ?, nr_verdict = ?, nr_at = ? WHERE id = ?", (text, v, at, call["id"]))
             n += 1
     db.commit()
     return n

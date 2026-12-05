@@ -113,7 +113,7 @@ def test_call():
         "address": f.get("address") or "TEST ADDRESS", "city": "HEREFORD",
         "lat": lat, "lon": lon,
         "details": f"DATE: {_t.strftime('%m-%d-%y', now)} TIME: {_t.strftime('%H:%M:%S', now)}"}}}
-    cid, created, text = calls_mod.handle(body)
+    cid, created, text = calls_mod.handle(body, source="test")
     audit(actor(), "test_call", f"{code} {units}")
     flash(f"Test call sent: {text.splitlines()[0] if text else 'not ours (no unit matched)'}. "
           + ("Map: found the address. " if lat else "Map: address not found, so no pin. ")

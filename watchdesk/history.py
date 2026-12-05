@@ -263,9 +263,17 @@ def parity():
         nr = c["nr_verdict"]
         state = "missing" if not nr else ("same" if nr == wd else "differ")
         counts[state] += 1
-        out.append({"c": c, "wd": wd, "nr": nr, "state": state,
+        def secs(a, b):
+            try:
+                return int((datetime.strptime(a[:19], "%Y-%m-%d %H:%M:%S") - datetime.strptime(b[:19], "%Y-%m-%d %H:%M:%S")).total_seconds())
+            except (TypeError, ValueError):
+                return None
+        lead = secs(c["nr_at"], c["received_at"]) if c["nr_at"] else None   # + = Watch Desk had it first
+        out.append({"c": c, "wd": wd, "nr": nr, "state": state, "lead": lead,
+                    "a911_after": secs(c["a911_at"], c["received_at"]) if c["a911_at"] and c["source"] != "active911" else None,
+                    "cad_after": secs(c["cad_at"], c["received_at"]) if c["cad_at"] and c["source"] != "cad_email" else None,
                     "wd_text": (c["check_text"] or "").split("\n")[0],
                     "nr_text": (c["nr_text"] or "").split("\n")[0]})
     return render_template("parity.html", rows=out, counts=counts, start=start, end=end,
-                           local=lambda t: local(t, tz), url=par.state_url(),
+                           local=lambda t: local(t, tz), clock=lambda t: local(t, tz, "%H:%M:%S"), url=par.state_url(),
                            last_ok=get_setting("parity_last_ok", ""), last_error=get_setting("parity_last_error", ""))

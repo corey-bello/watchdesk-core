@@ -398,6 +398,19 @@ def test_cad_email_dispatch_then_active911(client, monkeypatch):
     assert r2["new"] is False and r2["call_id"] == r["call_id"]
     page = client.get("/calls").get_data(as_text=True)
     assert "LIFTAST1" in page and "6 PATCHWORK CT" in page and page.count("<b>LIFTAST1</b>") == 1
+    # Timing: first source + when each arrived
+    with client.application.app_context():
+        from watchdesk.db import get_db
+        c = get_db().execute("SELECT source, cad_at, a911_at, received_at FROM calls WHERE id = ?", (r["call_id"],)).fetchone()
+        assert c["source"] == "cad_email" and c["cad_at"] == c["received_at"] and c["a911_at"]
+        # Node-RED's KGC post time comes from the GroupMe feed
+        import time as _t
+        from watchdesk.parity import apply_feed
+        assert apply_feed([{"sender_type": "bot", "created_at": int(_t.time()) + 3,
+                            "text": "🟢 Hereford is Direct on the Call. KGC ⚡ 672\n\n🚨 LIFTAST1 - LIFT ASSIST"}]) == 1
+        assert get_db().execute("SELECT nr_at FROM calls WHERE id = ?", (r["call_id"],)).fetchone()["nr_at"]
+    page = client.get("/parity").get_data(as_text=True)
+    assert "WD got it" in page and "NR posted" in page and "Active911 +" in page
     # Other companies' units like GE441 don't count as ours
     from watchdesk.calls import our_units_in
     assert our_units_in("GM535 E17 GE441 GE494 M60", ["E441", "S442"]) == []

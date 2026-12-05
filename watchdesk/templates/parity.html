@@ -20,13 +20,18 @@
 
 {% if not rows %}<div class="note">No real calls in this range yet.</div>{% else %}
 <div class="tablewrap"><table class="hist">
-  <thead><tr><th>When</th><th>Call</th><th>Node-RED</th><th>Watch Desk</th><th></th></tr></thead>
+  <thead><tr><th>When</th><th>Call</th><th>Node-RED</th><th>Watch Desk</th><th></th><th>Timing</th></tr></thead>
   <tbody>{% for r in rows %}<tr>
     <td class="mono small"><a href="{{ url_for('history.call', call_id=r.c.id) }}">{{ local(r.c.received_at) }}</a></td>
     <td><b>{{ r.c.code }}</b><div class="muted small">{{ r.c.units_raw[:40] }}</div></td>
     <td class="small" data-l="Node-RED">{% if r.nr %}{{ r.nr_text }}{% else %}<span class="muted">—</span>{% endif %}</td>
     <td class="small" data-l="Watch Desk">{{ r.wd_text or '—' }}</td>
     <td>{% if r.state == 'same' %}<span class="oc oc-responded">same</span>{% elif r.state == 'differ' %}<span class="oc oc-no_response">differ</span>{% else %}<span class="oc">not seen</span>{% endif %}</td>
+    <td class="small mono" data-l="Timing">{% if r.c.source %}WD got it {{ clock(r.c.received_at) }} <span class="muted">({{ {'active911': 'Active911', 'cad_email': 'CAD email', 'test': 'test'}.get(r.c.source, r.c.source) }})</span>
+      {% if r.c.nr_at %}<br>NR posted {{ clock(r.c.nr_at) }} <b style="color:{{ 'var(--green)' if r.lead >= 0 else 'var(--red)' }}">{{ 'WD +%ds' % r.lead if r.lead >= 0 else 'NR +%ds' % (-r.lead) }}</b>{% endif %}
+      {% if r.a911_after is not none %}<br><span class="muted">Active911 +{{ r.a911_after }}s</span>{% endif %}
+      {% if r.cad_after is not none %}<br><span class="muted">CAD email +{{ r.cad_after }}s</span>{% endif %}
+      {% else %}<span class="muted">before v0.16</span>{% endif %}</td>
   </tr>{% endfor %}</tbody>
 </table></div>
 {% endif %}

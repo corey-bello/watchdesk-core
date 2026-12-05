@@ -1,5 +1,6 @@
 """Active911 alerts in, dispatch check out (message 1; the math lives in crews.py)."""
 import json
+import time
 import re
 
 from . import notify, repo
@@ -91,10 +92,12 @@ def dispatch_check(alerted, units=None, people=None, short_name="Station", categ
     return crews.dispatch_check(get_db(), {"code": code}, alerted, short_name)
 
 
-def handle(body):
+def handle(body, source="active911"):
     """Store the call, run the dispatch check, post to the incident group.
-    Returns (call_id, created, text)."""
+    source: active911 | cad_email | test (timing only). Returns (call_id, created, text)."""
     db = get_db()
+    now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+    at_col = {"active911": "a911_at", "cad_email": "cad_at"}.get(source)
     a = parse_alert(body)
     if not a["description"]:
         return None, False, "no description (not a call)"
@@ -104,12 +107,14 @@ def handle(body):
             return row["id"], False, row["check_text"]  # Active911 resends; only act once
     if a["cad"]:
         # Same call already in from the other source (CAD email vs Active911): only act once.
-        row = db.execute("SELECT id, check_text, a911_id FROM calls WHERE cad = ? "
+        row = db.execute("SELECT * FROM calls WHERE cad = ? "
                          "AND received_at > datetime('now', '-1 day')", (a["cad"],)).fetchone()
         if row:
             if a["a911_id"] and not row["a911_id"]:
                 db.execute("UPDATE calls SET a911_id = ? WHERE id = ?", (a["a911_id"], row["id"]))
-                db.commit()
+            if at_col and not row[at_col]:
+                db.execute(f"UPDATE calls SET {at_col} = ? WHERE id = ?", (now, row["id"]))
+            db.commit()
             return row["id"], False, row["check_text"]
 
     alerted = our_units_in(a["units_raw"], [u.code for u in repo.units(raw=True)])
@@ -126,11 +131,14 @@ def handle(body):
 
     cid = db.execute(
         "INSERT INTO calls (a911_id, dispatched, code, description, box, address, city, lat, lon, "
-        "units_raw, our_units, check_text, check_json, raw, category_id, cad) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "units_raw, our_units, check_text, check_json, raw, category_id, cad, source, received_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (a["a911_id"] or None, a["dispatched"], a["code"], a["description"], a["box"], a["address"],
          a["city"], a["lat"], a["lon"], a["units_raw"], json.dumps(alerted), text,
          json.dumps(check), json.dumps(body)[:200000],
-         category["id"] if category is not None else None, a["cad"])).lastrowid
+         category["id"] if category is not None else None, a["cad"], source, now)).lastrowid
+    if at_col:
+        db.execute(f"UPDATE calls SET {at_col} = ? WHERE id = ?", (now, cid))
     db.execute("INSERT INTO events (type, payload) VALUES ('call', ?)",
                (json.dumps({"call_id": cid, "units": alerted, "direct": check.get("direct")}),))
     if text:
